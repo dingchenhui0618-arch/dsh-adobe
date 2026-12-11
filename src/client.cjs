@@ -102,8 +102,29 @@ function wrapText(el) {
     }
     lines.push({ text: line, width: width })
   }
+  // CJK line-start punctuation: pull a closing mark back onto the previous line
+  // instead of letting it open the next one. Widths stay advisory; SVG/PDF align
+  // with the final line content.
+  const closing = '，。、；：！？）》」』】〕…—%”’'
+  for (let i = 1; i < lines.length; i++) {
+    while (lines[i].text && closing.indexOf(lines[i].text.charAt(0)) >= 0) {
+      lines[i - 1].text += lines[i].text.charAt(0)
+      lines[i].text = lines[i].text.slice(1)
+    }
+  }
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'
   return lines
+}
+
+function textHeightMm(el) {
+  const lines = wrapText(el)
+  const lineMm = el.fontSize * MM_PER_PT * el.lineHeight
+  return Math.max(el.fontSize * MM_PER_PT, lines.length * lineMm)
+}
+
+function boxOf(el) {
+  const h = el.type === 'text' && el.autoHeight !== false ? textHeightMm(el) : el.h
+  return { x: el.x, y: el.y, w: el.w, h: h }
 }
 
 function round(n, d) {
@@ -160,6 +181,268 @@ function textToBase64(text) {
 
 function textAnchor(align) {
   return align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start'
+}
+
+const PT_PER_MM = 72 / 25.4
+const pdfFontCache = new Map()
+
+function parseHexColor(hex) {
+  if (!hex || typeof hex !== 'string') return null
+  const s = hex.trim()
+  if (!s || s === 'none' || s === 'transparent') return null
+  if (s.charAt(0) === '#') {
+    if (s.length === 4) return { r: parseInt(s.charAt(1) + s.charAt(1), 16), g: parseInt(s.charAt(2) + s.charAt(2), 16), b: parseInt(s.charAt(3) + s.charAt(3), 16) }
+    if (s.length >= 7) return { r: parseInt(s.slice(1, 3), 16), g: parseInt(s.slice(3, 5), 16), b: parseInt(s.slice(5, 7), 16) }
+  }
+  const m = s.match(/rgba?\(([^)]+)\)/)
+  if (m) {
+    const parts = m[1].split(',').map(function (x) { return Number(x) })
+    return { r: parts[0], g: parts[1], b: parts[2] }
+  }
+  return null
+}
+
+function pdfColor(hex, useCmyk) {
+  const c = parseHexColor(hex)
+  if (!c) return null
+  const r = c.r / 255
+  const g = c.g / 255
+  const b = c.b / 255
+  if (!useCmyk) return PDFLib.rgb(r, g, b)
+  // Naive but predictable CMYK: pure black becomes 100K, no rich black.
+  const k = 1 - Math.max(r, g, b)
+  if (k >= 0.999) return PDFLib.cmyk(0, 0, 0, 1)
+  const d = 1 - k
+  return PDFLib.cmyk((1 - r - k) / d, (1 - g - k) / d, (1 - b - k) / d, k)
+}
+
+function fontBytes(family, weight) {
+  const key = String(family || 'Alibaba PuHuiTi') + '|' + String(weight || 400)
+  if (pdfFontCache.has(key)) return pdfFontCache.get(key)
+  const url = BASE + '/font?family=' + encodeURIComponent(family || 'Alibaba PuHuiTi') + '&weight=' + encodeURIComponent(String(weight || 400))
+  const promise = fetch(url).then(function (res) {
+    if (!res.ok) throw new Error('本机没有可嵌入的字体：' + (family || 'Alibaba PuHuiTi'))
+    return res.arrayBuffer()
+  })
+  pdfFontCache.set(key, promise)
+  return promise
+}
+
+async function pdfFontFor(pdf, cache, family, weight) {
+  const key = String(family || '') + '|' + String(weight || 400)
+  if (cache.has(key)) return cache.get(key)
+  const promise = (async function () {
+    let buf
+    try {
+      buf = await fontBytes(family, weight)
+    } catch (error) {
+      buf = await fontBytes('Alibaba PuHuiTi', 400)
+    }
+    return pdf.embedFont(new Uint8Array(buf), { subset: true })
+  })()
+  cache.set(key, promise)
+  return promise
+}
+
+async function imageDataUrlForPdf(src, wmm, hmm, fit) {
+  const res = await fetch(src)
+  const blob = await res.blob()
+  const bitmap = await createImageBitmap(blob)
+  const dpi = 300
+  const dw = Math.max(1, Math.round(wmm / 25.4 * dpi))
+  const dh = Math.max(1, Math.round(hmm / 25.4 * dpi))
+  const canvas = document.createElement('canvas')
+  canvas.width = dw
+  canvas.height = dh
+  const ctx = canvas.getContext('2d')
+  const iw = bitmap.width
+  const ih = bitmap.height
+  if (fit === 'fill') {
+    ctx.drawImage(bitmap, 0, 0, dw, dh)
+  } else {
+    const scale = fit === 'contain' ? Math.min(dw / iw, dh / ih) : Math.max(dw / iw, dh / ih)
+    const rw = iw * scale
+    const rh = ih * scale
+    ctx.drawImage(bitmap, (dw - rw) / 2, (dh - rh) / 2, rw, rh)
+  }
+  return canvas.toDataURL('image/png')
+}
+
+function bytesToBase64(bytes) {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const sub = bytes.subarray(i, i + chunk)
+    binary += String.fromCharCode.apply(null, sub)
+  }
+  return btoa(binary)
+}
+
+async function buildPdf(d, options) {
+  options = options || {}
+  const useCmyk = Boolean(options.cmyk)
+  const marks = options.marks !== false
+  const pdf = await PDFLib.PDFDocument.create()
+  pdf.registerFontkit(fontkit)
+  pdf.setTitle(d.name || 'layout')
+  pdf.setAuthor('dsh-layout-studio')
+  pdf.setCreator('dsh-layout-studio')
+  pdf.setProducer('dsh-layout-studio · PDF-compatible AI export')
+
+  const bleed = d.artboard.bleed || 0
+  const pad = marks ? 5 : 0
+  const trimW = d.artboard.width
+  const trimH = d.artboard.height
+  const pageWmm = trimW + 2 * (bleed + pad)
+  const pageHmm = trimH + 2 * (bleed + pad)
+  const page = pdf.addPage([pageWmm * PT_PER_MM, pageHmm * PT_PER_MM])
+  const x0 = (bleed + pad) * PT_PER_MM
+  const y0 = (bleed + pad) * PT_PER_MM
+  page.setMediaBox(0, 0, pageWmm * PT_PER_MM, pageHmm * PT_PER_MM)
+  page.setBleedBox(x0 - bleed * PT_PER_MM, y0 - bleed * PT_PER_MM, (trimW + 2 * bleed) * PT_PER_MM, (trimH + 2 * bleed) * PT_PER_MM)
+  page.setTrimBox(x0, y0, trimW * PT_PER_MM, trimH * PT_PER_MM)
+
+  function px(mm) { return x0 + mm * PT_PER_MM }
+  function py(mm) { return y0 + (trimH - mm) * PT_PER_MM }
+
+  const bg = pdfColor(d.background, useCmyk)
+  if (bg) {
+    page.drawRectangle({
+      x: x0 - bleed * PT_PER_MM, y: y0 - bleed * PT_PER_MM,
+      width: (trimW + 2 * bleed) * PT_PER_MM, height: (trimH + 2 * bleed) * PT_PER_MM,
+      color: bg,
+    })
+  }
+
+  const fontCache = new Map()
+  const textEls = d.elements.filter(function (el) { return el.type === 'text' && !el.hidden && el.text })
+  for (let i = 0; i < textEls.length; i++) {
+    await pdfFontFor(pdf, fontCache, textEls[i].fontFamily, textEls[i].fontWeight)
+  }
+
+  function withRotation(el, draw) {
+    if (!el.rotation) { draw(); return }
+    const cx = px(el.x + el.w / 2)
+    const hh = el.type === 'text' && el.autoHeight !== false ? textHeightMm(el) : el.h
+    const cy = py(el.y + hh / 2)
+    page.pushOperators(PDFLib.pushGraphicsState(), PDFLib.translate(cx, cy), PDFLib.rotateDegrees(-el.rotation), PDFLib.translate(-cx, -cy))
+    draw()
+    page.pushOperators(PDFLib.popGraphicsState())
+  }
+
+  for (let i = 0; i < d.elements.length; i++) {
+    const el = d.elements[i]
+    if (el.hidden) continue
+    const opacity = el.opacity == null ? 1 : el.opacity
+
+    if (el.type === 'text') {
+      if (!el.text) continue
+      const font = await pdfFontFor(pdf, fontCache, el.fontFamily, el.fontWeight)
+      const size = el.fontSize
+      const spacing = (el.letterSpacing || 0) * size
+      const lines = Array.isArray(el.lines) && el.lines.length ? el.lines.map(function (text) { return { text: text } }) : wrapText(el)
+      const lhMm = size * MM_PER_PT * el.lineHeight
+      const color = pdfColor(el.color, useCmyk)
+      withRotation(el, function () {
+        lines.forEach(function (line, index) {
+          if (!line.text) return
+          if (!spacing) {
+            const width = font.widthOfTextAtSize(line.text, size)
+            const leftMm = el.align === 'center' ? el.x + (el.w - width / PT_PER_MM) / 2 : el.align === 'right' ? el.x + el.w - width / PT_PER_MM : el.x
+            const baseline = el.y + index * lhMm + size * MM_PER_PT * 0.86
+            page.drawText(line.text, { x: px(leftMm), y: py(baseline), size: size, font: font, color: color, opacity: opacity })
+          } else {
+            const chars = Array.from(line.text)
+            let total = 0
+            chars.forEach(function (ch) { total += font.widthOfTextAtSize(ch, size) })
+            total += spacing * Math.max(0, chars.length - 1)
+            const leftMm = el.align === 'center' ? el.x + (el.w - total / PT_PER_MM) / 2 : el.align === 'right' ? el.x + el.w - total / PT_PER_MM : el.x
+            const baseline = el.y + index * lhMm + size * MM_PER_PT * 0.86
+            let cursor = px(leftMm)
+            chars.forEach(function (ch) {
+              page.drawText(ch, { x: cursor, y: py(baseline), size: size, font: font, color: color, opacity: opacity })
+              cursor += font.widthOfTextAtSize(ch, size) + spacing
+            })
+          }
+        })
+      })
+      continue
+    }
+
+    if (el.type === 'rect') {
+      const fill = pdfColor(el.fill, useCmyk)
+      const stroke = el.stroke && el.stroke !== 'none' ? pdfColor(el.stroke, useCmyk) : null
+      withRotation(el, function () {
+        page.drawRectangle({
+          x: px(el.x), y: py(el.y + el.h), width: el.w * PT_PER_MM, height: el.h * PT_PER_MM,
+          color: fill || undefined, opacity: fill ? opacity : undefined,
+          borderColor: stroke || undefined, borderWidth: stroke ? el.strokeWidth * PT_PER_MM : undefined,
+          borderOpacity: stroke ? opacity : undefined,
+        })
+      })
+      continue
+    }
+
+    if (el.type === 'ellipse') {
+      const fill = pdfColor(el.fill, useCmyk)
+      const stroke = el.stroke && el.stroke !== 'none' ? pdfColor(el.stroke, useCmyk) : null
+      withRotation(el, function () {
+        page.drawEllipse({
+          x: px(el.x + el.w / 2), y: py(el.y + el.h / 2),
+          xScale: el.w / 2 * PT_PER_MM, yScale: el.h / 2 * PT_PER_MM,
+          color: fill || undefined, opacity: fill ? opacity : undefined,
+          borderColor: stroke || undefined, borderWidth: stroke ? el.strokeWidth * PT_PER_MM : undefined,
+        })
+      })
+      continue
+    }
+
+    if (el.type === 'line') {
+      const color = pdfColor(el.stroke, useCmyk)
+      withRotation(el, function () {
+        page.drawLine({
+          start: { x: px(el.x), y: py(el.y + el.h / 2) },
+          end: { x: px(el.x + el.w), y: py(el.y + el.h / 2) },
+          thickness: (el.strokeWidth || 0.5) * PT_PER_MM,
+          color: color || PDFLib.rgb(0, 0, 0), opacity: opacity,
+        })
+      })
+      continue
+    }
+
+    if (el.type === 'image' && el.src) {
+      try {
+        const data = await imageDataUrlForPdf(el.src, el.w, el.h, el.fit)
+        const image = await pdf.embedPng(data)
+        withRotation(el, function () {
+          page.drawImage(image, { x: px(el.x), y: py(el.y + el.h), width: el.w * PT_PER_MM, height: el.h * PT_PER_MM, opacity: opacity })
+        })
+      } catch (error) {
+        // A broken asset must not abort the whole export.
+      }
+      continue
+    }
+  }
+
+  if (marks) {
+    const markColor = useCmyk ? PDFLib.cmyk(1, 1, 1, 1) : PDFLib.rgb(0, 0, 0)
+    const len = 4 * PT_PER_MM
+    const t = 0.25
+    const L = x0
+    const R = x0 + trimW * PT_PER_MM
+    const B = y0
+    const T = y0 + trimH * PT_PER_MM
+    page.drawLine({ start: { x: L - len, y: T }, end: { x: L, y: T }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: L, y: T }, end: { x: L, y: T + len }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: R, y: T }, end: { x: R + len, y: T }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: R, y: T }, end: { x: R, y: T + len }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: L - len, y: B }, end: { x: L, y: B }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: L, y: B }, end: { x: L, y: B - len }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: R, y: B }, end: { x: R + len, y: B }, thickness: t, color: markColor })
+    page.drawLine({ start: { x: R, y: B }, end: { x: R, y: B - len }, thickness: t, color: markColor })
+  }
+
+  return await pdf.save()
 }
 
 function RenderElement(props) {
@@ -225,6 +508,7 @@ function NumField(props) {
     h('input', {
       type: 'number',
       value: props.value,
+      disabled: Boolean(props.disabled),
       step: props.step || 0.5,
       onChange: function (e) { props.onChange(Number(e.target.value)) },
       onBlur: function () { props.onCommit() },
@@ -247,6 +531,8 @@ function Studio() {
   const [showCenter, setShowCenter] = useState(false)
   const [snapOn, setSnapOn] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [marks, setMarks] = useState(true)
 
   const docRef = useRef(null)
   const toolRef = useRef('select')
@@ -362,6 +648,32 @@ function Studio() {
     if (editing) setEditText(editing.text)
   }, [editing])
 
+  // Text height is a function of the text, font and width. Compute it in the
+  // browser (the only place with font metrics) and push it back as a normal
+  // element.update, so the host summary, PDF export and selection all agree.
+  useEffect(function () {
+    if (!doc || editingRef.current) return
+    const patches = []
+    doc.elements.forEach(function (el) {
+      if (el.type !== 'text') return
+      const lines = wrapText(el).map(function (line) { return line.text })
+      const h = round(textHeightMm(el), 2)
+      const sameLines = Array.isArray(el.lines) && el.lines.length === lines.length && el.lines.every(function (line, i) { return line === lines[i] })
+      const patch = {}
+      if (!sameLines) patch.lines = lines
+      if (el.autoHeight !== false && (!el.h || Math.abs(el.h - h) > 0.2)) patch.h = h
+      if (Object.keys(patch).length) patches.push({ id: el.id, patch: patch })
+    })
+    if (!patches.length) return
+    const timer = setTimeout(function () {
+      post('/command', {
+        commands: patches.map(function (p) { return { type: 'element.update', id: p.id, patch: p.patch } }),
+        source: 'human',
+      }).catch(function () {})
+    }, 300)
+    return function () { clearTimeout(timer) }
+  }, [doc])
+
   useEffect(function () {
     function onKey(e) {
       const tag = e.target && e.target.tagName
@@ -427,7 +739,8 @@ function Studio() {
     for (let i = d.elements.length - 1; i >= 0; i--) {
       const el = d.elements[i]
       if (el.hidden || el.locked) continue
-      if (point.x >= el.x && point.x <= el.x + el.w && point.y >= el.y && point.y <= el.y + el.h) return el
+      const box = boxOf(el)
+      if (point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h) return el
     }
     return null
   }
@@ -439,8 +752,9 @@ function Studio() {
     const ys = [0, a.margin, a.height - a.margin, a.height / 2, a.height, a.bleed, a.height - a.bleed]
     d.elements.forEach(function (el) {
       if (exclude.indexOf(el.id) >= 0 || el.hidden) return
-      xs.push(el.x, el.x + el.w / 2, el.x + el.w)
-      ys.push(el.y, el.y + el.h / 2, el.y + el.h)
+      const box = boxOf(el)
+      xs.push(box.x, box.x + box.w / 2, box.x + box.w)
+      ys.push(box.y, box.y + box.h / 2, box.y + box.h)
     })
     return { xs: xs, ys: ys }
   }
@@ -492,7 +806,8 @@ function Studio() {
       commit([{ type: 'selection.set', ids: ids }])
     }
     const originals = d.elements.filter(function (el) { return ids.indexOf(el.id) >= 0 }).map(function (el) {
-      return { id: el.id, x: el.x, y: el.y, w: el.w, h: el.h }
+      const box = boxOf(el)
+      return { id: el.id, x: box.x, y: box.y, w: box.w, h: box.h }
     })
     dragRef.current = { mode: 'move', ids: ids, start: point, originals: originals }
     window.addEventListener('pointermove', onPointerMove)
@@ -510,7 +825,7 @@ function Studio() {
     dragRef.current = {
       mode: 'resize', handle: handle, id: el.id,
       start: toMm(e.clientX, e.clientY),
-      orig: { x: el.x, y: el.y, w: el.w, h: el.h },
+      orig: { x: el.x, y: el.y, w: el.w, h: boxOf(el).h },
     }
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
@@ -778,26 +1093,32 @@ function Studio() {
     return canvas.toDataURL('image/png').split(',')[1]
   }
 
-  async function buildBytes(d, format, dpi) {
+  async function buildBytes(d, format, dpi, options) {
     if (format === 'svg') {
       const text = await serializeSvg(d, true)
       return textToBase64(text)
     }
+    if (format === 'pdf' || format === 'ai') {
+      const bytes = await buildPdf(d, options || {})
+      return bytesToBase64(bytes)
+    }
     return raster(d, dpi || d.dpi)
   }
 
-  async function exportAs(format) {
+  async function exportAs(format, options) {
     if (busy) return
     setBusy(true)
+    setMenuOpen(false)
     try {
       const d = docRef.current
-      const base64 = await buildBytes(d, format, d.dpi)
+      const base64 = await buildBytes(d, format, d.dpi, options || {})
       const res = await post('/save', { format: format, base64: base64, name: d.name })
       if (!res.ok) throw new Error(res.error || '保存失败')
       notify('已导出 ' + res.path)
+      const mime = format === 'png' ? 'image/png' : format === 'svg' ? 'image/svg+xml' : 'application/pdf'
       const a = document.createElement('a')
-      a.href = 'data:' + (format === 'svg' ? 'image/svg+xml' : 'image/png') + ';base64,' + base64
-      a.download = res.name || ('layout.' + format)
+      a.href = 'data:' + mime + ';base64,' + base64
+      a.download = res.name || ('layout.' + (format === 'ai' ? 'ai' : format))
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -811,7 +1132,7 @@ function Studio() {
   async function handleRender(msg) {
     try {
       const d = msg.doc || docRef.current
-      const base64 = await buildBytes(d, msg.format, msg.dpi)
+      const base64 = await buildBytes(d, msg.format, msg.dpi, msg.options)
       await post('/upload', { id: msg.id, format: msg.format, base64: base64, name: d.name })
     } catch (error) {
       await post('/upload', { id: msg.id, error: String(error && error.message || error) }).catch(function () {})
@@ -832,14 +1153,19 @@ function Studio() {
   let selBox = null
   if (selected.length) {
     selBox = selected.reduce(function (acc, el) {
-      return { x: Math.min(acc.x, el.x), y: Math.min(acc.y, el.y), r: Math.max(acc.r, el.x + el.w), b: Math.max(acc.b, el.y + el.h) }
-    }, { x: selected[0].x, y: selected[0].y, r: selected[0].x + selected[0].w, b: selected[0].y + selected[0].h })
+      const box = boxOf(el)
+      return { x: Math.min(acc.x, box.x), y: Math.min(acc.y, box.y), r: Math.max(acc.r, box.x + box.w), b: Math.max(acc.b, box.y + box.h) }
+    }, (function () { const b = boxOf(selected[0]); return { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h } })())
   }
 
-  const handles = single ? [
+  const singleBox = single ? boxOf(single) : null
+  const overflowing = Boolean(single && single.type === 'text' && single.autoHeight === false && textHeightMm(single) > single.h + 0.2)
+  const handles = single ? (single.type === 'text' && single.autoHeight !== false ? [
+    ['e', 1, 0.5], ['w', 0, 0.5],
+  ] : [
     ['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5],
     ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5],
-  ] : []
+  ]) : []
   const layers = doc.elements.slice().reverse()
 
   const head = h('header', { className: 'ls-head' },
@@ -855,8 +1181,18 @@ function Studio() {
       h('button', { className: 'ls-btn ls-icon', onClick: function () { setZoom(zoom * 1.25) }, title: '放大' }, h(Icon, { name: 'plus' })),
       h('button', { className: 'ls-btn', onClick: fit, title: '适应窗口' }, '适应'),
       h('button', { className: 'ls-btn', onClick: function () { setZoom(1) }, title: '100%' }, '100%')),
-    h('button', { className: 'ls-btn', disabled: busy, onClick: function () { exportAs('png') } }, h(Icon, { name: 'download' }), 'PNG'),
-    h('button', { className: 'ls-btn ls-primary', disabled: busy, onClick: function () { exportAs('svg') } }, 'SVG'))
+    h('div', { className: 'ls-export' },
+      h('button', { className: 'ls-btn ls-primary', disabled: busy, onClick: function () { setMenuOpen(!menuOpen) } }, busy ? '导出中…' : '导出'),
+      menuOpen ? h('div', { className: 'ls-menu' },
+        h('button', { className: 'ls-menu-item', onClick: function () { exportAs('png', {}) } }, 'PNG', h('span', null, '300 dpi')),
+        h('button', { className: 'ls-menu-item', onClick: function () { exportAs('svg', {}) } }, 'SVG', h('span', null, '矢量')),
+        h('button', { className: 'ls-menu-item', onClick: function () { exportAs('pdf', { cmyk: false, marks: marks }) } }, 'PDF', h('span', null, 'RGB')),
+        h('button', { className: 'ls-menu-item', onClick: function () { exportAs('pdf', { cmyk: true, marks: marks }) } }, 'PDF', h('span', null, 'CMYK')),
+        h('button', { className: 'ls-menu-item', onClick: function () { exportAs('ai', { cmyk: true, marks: marks }) } }, 'AI', h('span', null, 'PDF 兼容')),
+        h('label', { className: 'ls-menu-check' },
+          h('input', { type: 'checkbox', checked: marks, onChange: function (e) { setMarks(e.target.checked) } }),
+          '裁切线 + 出血'),
+        h('div', { className: 'ls-menu-note' }, 'AI 是 PDF 兼容文件，Illustrator 直接打开；文字保留为文字，不是原生 AI 图层。')) : null))
 
   const toolbar = h('div', { className: 'ls-toolbar' },
     ['select', 'text', 'rect', 'ellipse', 'line', 'image'].map(function (name) {
@@ -945,8 +1281,8 @@ function Studio() {
               key: name,
               className: 'ls-handle',
               style: {
-                left: (single.x + single.w * item[1]) * k,
-                top: (single.y + single.h * item[2]) * k,
+                left: (singleBox.x + singleBox.w * item[1]) * k,
+                top: (singleBox.y + singleBox.h * item[2]) * k,
                 cursor: (name === 'n' || name === 's') ? 'ns-resize' : (name === 'e' || name === 'w') ? 'ew-resize' : (name === 'nw' || name === 'se') ? 'nwse-resize' : 'nesw-resize',
               },
               onPointerDown: function (e) { startResize(e, name) },
@@ -955,10 +1291,10 @@ function Studio() {
           editing ? h('textarea', {
             className: 'ls-texteditor',
             style: {
-              left: (single && single.id === editing.id ? single.x : 0) * k,
-              top: (single && single.id === editing.id ? single.y : 0) * k,
-              width: (single && single.id === editing.id ? single.w : 60) * k,
-              height: Math.max(28, (single && single.id === editing.id ? single.h : 20) * k),
+              left: (single && single.id === editing.id ? singleBox.x : 0) * k,
+              top: (single && single.id === editing.id ? singleBox.y : 0) * k,
+              width: (single && single.id === editing.id ? singleBox.w : 60) * k,
+              height: Math.max(28, (single && single.id === editing.id ? singleBox.h : 20) * k),
               fontSize: (single ? single.fontSize : 12) * 96 / 72 * zoom,
               fontFamily: single ? single.fontFamily : 'sans-serif',
               lineHeight: single ? single.lineHeight : 1.5,
@@ -988,7 +1324,7 @@ function Studio() {
       h(NumField, { label: 'X', value: round(single.x, 2), onChange: function (v) { editEl({ x: v }) }, onCommit: function () { commitEl(['x']) } }),
       h(NumField, { label: 'Y', value: round(single.y, 2), onChange: function (v) { editEl({ y: v }) }, onCommit: function () { commitEl(['y']) } }),
       h(NumField, { label: '宽', value: round(single.w, 2), onChange: function (v) { editEl({ w: v }) }, onCommit: function () { commitEl(['w']) } }),
-      h(NumField, { label: '高', value: round(single.h, 2), onChange: function (v) { editEl({ h: v }) }, onCommit: function () { commitEl(['h']) } }),
+      h(NumField, { label: '高', value: round(single.type === 'text' && single.autoHeight !== false ? textHeightMm(single) : single.h, 2), disabled: single.type === 'text' && single.autoHeight !== false, onChange: function (v) { editEl({ h: v }) }, onCommit: function () { commitEl(['h']) } }),
       h(NumField, { label: '旋转', value: round(single.rotation || 0, 1), step: 1, onChange: function (v) { editEl({ rotation: v }) }, onCommit: function () { commitEl(['rotation']) } }),
       h(NumField, { label: '透明', value: round(single.opacity, 2), step: 0.05, onChange: function (v) { editEl({ opacity: v }) }, onCommit: function () { commitEl(['opacity']) } }))) : null
 
@@ -1014,6 +1350,9 @@ function Studio() {
       h(NumField, { label: '行高', value: round(single.lineHeight, 2), step: 0.05, onChange: function (v) { editEl({ lineHeight: v }) }, onCommit: function () { commitEl(['lineHeight']) } }),
       h(NumField, { label: '字距em', value: round(single.letterSpacing, 3), step: 0.01, onChange: function (v) { editEl({ letterSpacing: v }) }, onCommit: function () { commitEl(['letterSpacing']) } }),
       h(NumField, { label: '字重', value: single.fontWeight, step: 100, onChange: function (v) { editEl({ fontWeight: v }) }, onCommit: function () { commitEl(['fontWeight']) } })),
+    h('label', { className: 'ls-menu-check', style: { borderTop: 0, padding: 0 } },
+      h('input', { type: 'checkbox', checked: single.autoHeight !== false, onChange: function (e) { commit([{ type: 'element.update', id: single.id, patch: { autoHeight: e.target.checked } }]) } }),
+      '自动高度'),
     h('div', { className: 'ls-seg' },
       ['left', 'center', 'right'].map(function (a) {
         return h('button', { key: a, 'data-on': single.align === a ? '1' : '0', onClick: function () { commit([{ type: 'element.update', id: single.id, patch: { align: a } }]) } },
@@ -1025,7 +1364,8 @@ function Studio() {
       className: 'ls-select', style: { height: 60, resize: 'vertical', padding: 6 }, value: single.text,
       onChange: function (e) { editEl({ text: e.target.value }) },
       onBlur: function () { commitEl(['text']) },
-    })) : null
+    }),
+    overflowing ? h('div', { className: 'ls-hint', style: { color: '#ffb4af' } }, '文字超出框高 ' + round(textHeightMm(single) - single.h, 1) + 'mm——关掉自动高度后才会裁切，建议打开自动高度。') : null) : null
 
   const paintGroup = single && (single.type === 'rect' || single.type === 'ellipse') ? h('div', { className: 'ls-group' },
     h('div', { className: 'ls-group-title' }, '填充与描边'),

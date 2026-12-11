@@ -52,6 +52,15 @@ test('normalizeElement clamps geometry and unknown type is rejected', () => {
   assert.equal(el.opacity, 1)
 })
 
+test('text defaults to auto height with an empty composition cache', () => {
+  const el = normalizeElement({ type: 'text', text: '你好' })
+  assert.equal(el.autoHeight, true)
+  assert.deepEqual(el.lines, [])
+  const fixed = normalizeElement({ type: 'text', autoHeight: false, h: 8 })
+  assert.equal(fixed.autoHeight, false)
+  assert.equal(fixed.h, 8)
+})
+
 test('summarize lists elements and selection', () => {
   let doc = createDoc()
   doc = applyCommand(doc, { type: 'element.add', element: { type: 'text', text: '你好', x: 10, y: 10 } }).doc

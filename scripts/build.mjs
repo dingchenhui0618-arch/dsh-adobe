@@ -23,12 +23,20 @@ function inline(source, spec, replacement, label) {
 }
 
 const modelSource = await readFile(join(root, 'src', 'model.cjs'), 'utf8')
+const pdfLibSource = await readFile(join(root, 'vendor', 'pdf-lib.min.js'), 'utf8')
+const fontkitSource = await readFile(join(root, 'vendor', 'fontkit.umd.min.js'), 'utf8')
 const css = await readFile(join(root, 'src', 'layout.css'), 'utf8')
 let client = await readFile(join(root, 'src', 'client.cjs'), 'utf8')
 client = inline(client, './model.cjs',
   '(function () {\nvar module = { exports: {} };\nvar exports = module.exports;\n' + modelSource + '\nreturn module.exports;\n})()',
   './model.cjs')
 client = inline(client, './layout.css', JSON.stringify(css), './layout.css')
+// PDF + fontkit are UMD builds; capture their exports into module-scope vars so
+// the client source can use PDFLib / fontkit without touching window.
+client = 'var PDFLib = (function () { var module = { exports: {} }; var exports = module.exports;' + pdfLibSource +
+  ';return module.exports; })();var fontkit = (function () { var module = { exports: {} }; var exports = module.exports;' + fontkitSource +
+  ';return module.exports; })();' + client
+
 if (/require\((['"])\.\//.test(client)) throw new Error('src/client.cjs still contains a relative require')
 
 const bundle = [

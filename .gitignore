@@ -1,5 +1,4 @@
 node_modules/
 .dev/
 package-lock.json
-vendor/
 *.log

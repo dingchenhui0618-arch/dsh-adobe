@@ -27,6 +27,29 @@ const MIME = {
   '.gif': 'image/gif', '.svg': 'image/svg+xml', '.avif': 'image/avif',
 }
 
+// Fonts the PDF/AI exporter may embed. Windows paths are probed at request time;
+// unknown or missing families fall back to Alibaba PuHuiTi, which is a plain TTF.
+const FONT_FILES = {
+  alibaba: 'C:\\Windows\\Fonts\\AlibabaPuHuiTi-3-45-Light.ttf',
+  simhei: 'C:\\Windows\\Fonts\\simhei.ttf',
+  simsun: 'C:\\Windows\\Fonts\\simsunb.ttf',
+  notosans: 'C:\\Windows\\Fonts\\NotoSansSC-VF.ttf',
+  notoserif: 'C:\\Windows\\Fonts\\NotoSerifSC-VF.ttf',
+}
+
+function resolveFont(family, weight) {
+  const name = String(family || '').toLowerCase()
+  let key = 'alibaba'
+  if (name.indexOf('noto sans') >= 0) key = 'notosans'
+  else if (name.indexOf('noto serif') >= 0) key = 'notoserif'
+  else if (name.indexOf('simhei') >= 0) key = 'simhei'
+  else if (name.indexOf('simsun') >= 0) key = 'simsun'
+  else if (name.indexOf('alibaba') >= 0) key = Number(weight) >= 600 ? 'simhei' : 'alibaba'
+  else if (name.indexOf('yahei') >= 0 || name.indexOf('微软雅黑') >= 0) key = 'alibaba'
+  const file = FONT_FILES[key]
+  return file && existsSync(file) ? file : null
+}
+
 function ensureDirs() {
   for (const dir of [HOME, ASSET_DIR, EXPORT_DIR]) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
@@ -173,7 +196,7 @@ export function apply(ctx, config) {
         reject(new Error('面板在 ' + Math.round(limit / 1000) + ' 秒内没有返回画面。面板可能被切走或卡住了。'))
       }, limit)
       pending.set(id, { resolve: resolve, reject: reject, timer: timer })
-      broadcast({ type: 'render', id: id, doc: state.doc, format: opts.format, dpi: opts.dpi, pixelRatio: opts.pixelRatio, reason: opts.reason })
+      broadcast({ type: 'render', id: id, doc: state.doc, format: opts.format, dpi: opts.dpi, pixelRatio: opts.pixelRatio, reason: opts.reason, options: opts.options || null })
     })
   }
 
@@ -210,6 +233,16 @@ export function apply(ctx, config) {
             return
           }
 
+          if (method === 'GET' && route === '/font') {
+            const file = resolveFont(url.searchParams.get('family'), url.searchParams.get('weight'))
+            if (!file) { json(res, 404, { ok: false, error: '这台机器没有能嵌入 PDF 的字体' }); return }
+            res.statusCode = 200
+            res.setHeader('content-type', 'font/ttf')
+            res.setHeader('cache-control', 'public, max-age=31536000, immutable')
+            res.end(readFileSync(file))
+            return
+          }
+
           if (method === 'GET' && route.indexOf('/asset/') === 0) {
             const file = path.basename(route.slice('/asset/'.length))
             const full = path.join(ASSET_DIR, file)
@@ -239,7 +272,7 @@ export function apply(ctx, config) {
             const b64 = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '')
             const buf = Buffer.from(b64, 'base64')
             if (!buf.length) { json(res, 400, { ok: false, error: '没有导出数据' }); return }
-            const format = payload.format === 'svg' ? 'svg' : 'png'
+            const format = ['png', 'svg', 'pdf', 'ai'].indexOf(payload.format) >= 0 ? payload.format : 'png'
             const name = safeName(payload.name, 'layout') + '-' + stamp() + '.' + format
             const full = path.join(EXPORT_DIR, name)
             await fsp.writeFile(full, buf)
@@ -270,7 +303,7 @@ export function apply(ctx, config) {
             pending.delete(payload.id)
             const b64 = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '')
             const buf = Buffer.from(b64, 'base64')
-            const format = payload.format === 'svg' ? 'svg' : 'png'
+            const format = ['png', 'svg', 'pdf', 'ai'].indexOf(payload.format) >= 0 ? payload.format : 'png'
             const name = safeName(payload.name, 'layout') + '-' + stamp() + '.' + format
             const full = path.join(EXPORT_DIR, name)
             await fsp.writeFile(full, buf)
@@ -353,15 +386,17 @@ export function apply(ctx, config) {
     disposers.push(ctx.tools.register({
       name: 'layout_export',
       description:
-        '把当前版面导出成本地文件：png（按画板 dpi 光栅化）或 svg（矢量，文字保持可编辑）。返回绝对路径，可直接给用户下载或再用 read_image 看。' +
-        '需要「排版」面板开着——导出由面板按真实字体和素材画，保证和用户看到的一致。',
+        '把当前版面导出成本地文件：png（按画板 dpi 光栅化）、svg（矢量）、pdf（RGB/CMYK 近似，带出血框与裁切线）、ai（PDF 兼容 .ai，Illustrator 可直接打开）。返回绝对路径，可直接给用户下载或再用 read_image 看。' +
+        '可传 cmyk 与 marks。需要「排版」面板开着——导出由面板按真实字体和素材画，保证和用户看到的一致。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          format: { type: 'string', enum: ['png', 'svg'], description: 'png（默认）或 svg' },
+          format: { type: 'string', enum: ['png', 'svg', 'pdf', 'ai'], description: 'png / svg / pdf / ai；ai 是 PDF 兼容的 .ai，Illustrator 可直接打开' },
           name: { type: 'string', description: '文件名前缀，可选' },
           dpi: { type: 'number', description: 'PNG 输出 dpi，默认跟随版面（300）' },
+          cmyk: { type: 'boolean', description: 'PDF/AI 用 CMYK（无 ICC 的近似转换），默认 false' },
+          marks: { type: 'boolean', description: 'PDF/AI 加裁切线，默认 true' },
         },
       },
       output: {
@@ -373,9 +408,10 @@ export function apply(ctx, config) {
         render: function (_args, value) { return [{ type: 'text', text: value.text }] },
       },
       async execute(args) {
-        const format = args && args.format === 'svg' ? 'svg' : 'png'
+        const format = args && ['png', 'svg', 'pdf', 'ai'].indexOf(args.format) >= 0 ? args.format : 'png'
         const dpi = args && Number.isFinite(Number(args.dpi)) ? Math.max(72, Math.min(1200, Number(args.dpi))) : state.doc.dpi
-        const out = await requestRender({ format: format, dpi: dpi, reason: 'export' })
+        const options = { cmyk: Boolean(args && args.cmyk), marks: args && args.marks === false ? false : true }
+        const out = await requestRender({ format: format, dpi: dpi, reason: 'export', options: options })
         return toolResult('已导出 ' + format.toUpperCase() + '：' + out.path, { path: out.path })
       },
     }))

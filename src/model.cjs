@@ -8,7 +8,7 @@ const TYPE_DEFAULTS = {
   text: {
     w: 70, h: 18, rotation: 0, opacity: 1, text: '双击编辑文字',
     fontFamily: 'Alibaba PuHuiTi', fontWeight: 400, fontSize: 12,
-    lineHeight: 1.5, letterSpacing: 0, color: '#111111', align: 'left',
+    lineHeight: 1.5, letterSpacing: 0, color: '#111111', align: 'left', autoHeight: true, lines: [],
   },
   rect: { w: 50, h: 30, rotation: 0, opacity: 1, fill: '#111111', stroke: 'none', strokeWidth: 0, radius: 0 },
   ellipse: { w: 40, h: 40, rotation: 0, opacity: 1, fill: '#111111', stroke: 'none', strokeWidth: 0 },
@@ -18,7 +18,7 @@ const TYPE_DEFAULTS = {
 
 const COMMON_KEYS = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'locked', 'hidden', 'name']
 const TYPE_KEYS = {
-  text: ['text', 'fontFamily', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'color', 'align'],
+  text: ['text', 'fontFamily', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'color', 'align', 'autoHeight', 'lines'],
   rect: ['fill', 'stroke', 'strokeWidth', 'radius'],
   ellipse: ['fill', 'stroke', 'strokeWidth'],
   line: ['stroke', 'strokeWidth'],
@@ -58,6 +58,8 @@ function normalizeElement(input, index) {
     out.letterSpacing = num(out.letterSpacing, 0)
     out.fontWeight = num(out.fontWeight, 400)
     out.align = ['left', 'center', 'right', 'justify'].indexOf(out.align) >= 0 ? out.align : 'left'
+    out.autoHeight = out.autoHeight !== false
+    out.lines = Array.isArray(out.lines) ? out.lines.filter(function (line) { return typeof line === 'string' }).slice(0, 200) : []
     out.text = String(out.text == null ? '' : out.text)
   }
   if (type === 'rect' || type === 'ellipse') {
