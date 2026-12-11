@@ -49,5 +49,17 @@
     "artboard",
     "typography"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "author": "dingchenhui0618-arch",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dingchenhui0618-arch/dsh-layout-studio.git"
+  },
+  "homepage": "https://github.com/dingchenhui0618-arch/dsh-layout-studio#readme",
+  "bugs": {
+    "url": "https://github.com/dingchenhui0618-arch/dsh-layout-studio/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

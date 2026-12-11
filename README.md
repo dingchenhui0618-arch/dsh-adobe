@@ -70,9 +70,15 @@
 - 只支持 **PDF 兼容**的 .ai（Illustrator 另存时勾选 Create PDF Compatible File）；旧 EPS 版会报错。只取第一页；导入的是参考图，不是可编辑图层。
 - 原生可编辑 .ai 导入不做承诺：AI 私有图层/文字只有 Illustrator 认，PDF 兼容层只能还原一部分，复杂稿会丢效果、字体、画板结构。
 
-## 装进 DSH（下一步）
+## 安装
 
-DSH 桌面端的插件页支持「添加插件」填本地绝对路径。装上后启用「排版」标签页。**还没装**——安装/启用要重启一次，会中断当前会话，所以留到下一轮。右栏注册代码已经写好（走 DSH 的 sidebarRightTabs + sidebar.right.pane.tab，没服务时自动降级为主视图标签），但真实 DSH 里还没验过。
+在 DSH 的「插件 → 添加插件」里填：
+
+    github:dingchenhui0618-arch/dsh-layout-studio
+
+或本机绝对路径。启用后新建/打开会话，点「排版」标签；右栏模式（聊天与画布同屏）走 DSH 的 sidebarRightTabs，没这个服务时自动降级为主视图标签。安装/启用需要一次重启。
+
+本机还没有在真实 DSH 里装过；所有截图来自仓库内的独立预览（真实宿主路由 + 真实客户端），不是 DSH 内截图。
 
 ## PDF / AI / 印刷
 
