@@ -16,7 +16,7 @@ const TYPE_DEFAULTS = {
   image: { w: 80, h: 60, rotation: 0, opacity: 1, src: '', fit: 'cover', radius: 0 },
 }
 
-const COMMON_KEYS = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'locked', 'hidden', 'name']
+const COMMON_KEYS = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'locked', 'hidden', 'name', 'board']
 const TYPE_KEYS = {
   text: ['text', 'fontFamily', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'color', 'align', 'autoHeight', 'lines'],
   rect: ['fill', 'stroke', 'strokeWidth', 'radius'],
@@ -80,25 +80,56 @@ function normalizeElement(input, index) {
   return out
 }
 
+function normalizeBoard(input, index) {
+  const b = input && typeof input === 'object' ? input : {}
+  return {
+    id: typeof b.id === 'string' && b.id ? b.id : uid('b'),
+    name: String(b.name || ('画板 ' + (index + 1))),
+    width: Math.max(10, num(b.width, 210)),
+    height: Math.max(10, num(b.height, 297)),
+    bleed: Math.max(0, num(b.bleed, 3)),
+    margin: Math.max(0, num(b.margin, 10)),
+  }
+}
+
+function boardById(doc, id) {
+  if (!doc || !Array.isArray(doc.artboards) || !doc.artboards.length) return null
+  for (let i = 0; i < doc.artboards.length; i++) if (doc.artboards[i].id === id) return doc.artboards[i]
+  return doc.artboards[0]
+}
+
+function activeBoard(doc) {
+  return boardById(doc, doc && doc.activeBoard) || (doc && doc.artboards && doc.artboards[0]) || null
+}
+
 function createDoc(patch) {
   patch = patch && typeof patch === 'object' ? patch : {}
-  const artboard = Object.assign({ width: 210, height: 297, bleed: 3, margin: 10 }, patch.artboard || {})
-  artboard.width = Math.max(10, num(artboard.width, 210))
-  artboard.height = Math.max(10, num(artboard.height, 297))
-  artboard.bleed = Math.max(0, num(artboard.bleed, 3))
-  artboard.margin = Math.max(0, num(artboard.margin, 10))
+  const boards = []
+  if (Array.isArray(patch.artboards) && patch.artboards.length) {
+    patch.artboards.forEach(function (item, i) {
+      const board = normalizeBoard(item, i)
+      if (!boards.some(function (other) { return other.id === board.id })) boards.push(board)
+    })
+  } else {
+    boards.push(normalizeBoard(patch.artboard || {}, 0))
+  }
+  const ids = boards.map(function (board) { return board.id })
   const elements = []
   const list = Array.isArray(patch.elements) ? patch.elements : []
   for (let i = 0; i < list.length; i++) {
     const el = normalizeElement(list[i], i)
-    if (el) elements.push(el)
+    if (!el) continue
+    if (!el.board || ids.indexOf(el.board) < 0) el.board = ids[0]
+    elements.push(el)
   }
+  let active = typeof patch.activeBoard === 'string' && ids.indexOf(patch.activeBoard) >= 0 ? patch.activeBoard : ids[0]
   return {
-    version: 1,
+    version: 2,
     name: String(patch.name || '未命名版面'),
     unit: 'mm',
     dpi: Math.max(72, num(patch.dpi, 300)),
-    artboard: artboard,
+    artboards: boards,
+    activeBoard: active,
     background: String(patch.background || '#ffffff'),
     elements: elements,
     selection: Array.isArray(patch.selection) ? patch.selection.filter(function (id) { return typeof id === 'string' }) : [],
@@ -136,16 +167,50 @@ function applyCommand(doc, cmd) {
     if (p.background !== undefined) next.background = String(p.background)
     if (p.dpi !== undefined) next.dpi = clamp(num(p.dpi, next.dpi), 72, 1200)
     if (p.artboard && typeof p.artboard === 'object') {
-      const a = Object.assign({}, next.artboard, p.artboard)
-      next.artboard = {
-        width: Math.max(10, num(a.width, next.artboard.width)),
-        height: Math.max(10, num(a.height, next.artboard.height)),
-        bleed: Math.max(0, num(a.bleed, next.artboard.bleed)),
-        margin: Math.max(0, num(a.margin, next.artboard.margin)),
-      }
+      const board = activeBoard(next)
+      const a = Object.assign({}, board, p.artboard)
+      board.width = Math.max(10, num(a.width, board.width))
+      board.height = Math.max(10, num(a.height, board.height))
+      board.bleed = Math.max(0, num(a.bleed, board.bleed))
+      board.margin = Math.max(0, num(a.margin, board.margin))
     }
+  } else if (type === 'artboard.add') {
+    const board = normalizeBoard(cmd.artboard || {}, next.artboards.length)
+    if (next.artboards.some(function (other) { return other.id === board.id })) board.id = uid('b')
+    let index = Math.floor(num(cmd.index, next.artboards.length))
+    index = clamp(index, 0, next.artboards.length)
+    next.artboards.splice(index, 0, board)
+    next.activeBoard = board.id
+    next.selection = []
+  } else if (type === 'artboard.update') {
+    const board = boardById(next, cmd.id)
+    if (!board) return { ok: false, error: '画板不存在：' + cmd.id }
+    const p = cmd.patch || {}
+    if (p.name !== undefined) board.name = String(p.name)
+    if (p.width !== undefined) board.width = Math.max(10, num(p.width, board.width))
+    if (p.height !== undefined) board.height = Math.max(10, num(p.height, board.height))
+    if (p.bleed !== undefined) board.bleed = Math.max(0, num(p.bleed, board.bleed))
+    if (p.margin !== undefined) board.margin = Math.max(0, num(p.margin, board.margin))
+  } else if (type === 'artboard.remove') {
+    if (next.artboards.length <= 1) return { ok: false, error: '至少保留一个画板' }
+    const at = next.artboards.findIndex(function (board) { return board.id === cmd.id })
+    if (at < 0) return { ok: false, error: '画板不存在：' + cmd.id }
+    next.artboards.splice(at, 1)
+    next.elements = next.elements.filter(function (el) { return el.board !== cmd.id })
+    if (next.activeBoard === cmd.id) next.activeBoard = next.artboards[Math.min(at, next.artboards.length - 1)].id
+    next.selection = next.selection.filter(function (id) {
+      return next.elements.some(function (el) { return el.id === id })
+    })
+  } else if (type === 'artboard.activate') {
+    const board = boardById(next, cmd.id)
+    if (!board) return { ok: false, error: '画板不存在：' + cmd.id }
+    next.activeBoard = board.id
+    next.selection = []
   } else if (type === 'element.add') {
-    const el = normalizeElement(Object.assign({ x: 20, y: 20 }, cmd.element || {}), next.elements.length)
+    const input = Object.assign({ x: 20, y: 20 }, cmd.element || {})
+    if (!input.board) input.board = next.activeBoard
+    if (!boardById(next, input.board)) return { ok: false, error: '画板不存在：' + input.board }
+    const el = normalizeElement(input, next.elements.length)
     if (!el) return { ok: false, error: '未知元素类型' }
     next.elements.push(el)
     next.selection = [el.id]
@@ -154,6 +219,7 @@ function applyCommand(doc, cmd) {
     if (i < 0) return { ok: false, error: '元素不存在：' + cmd.id }
     const el = next.elements[i]
     const patch = cmd.patch || {}
+    if (patch.board !== undefined && !boardById(next, patch.board)) return { ok: false, error: '画板不存在：' + patch.board }
     for (const key of COMMON_KEYS.concat(TYPE_KEYS[el.type] || [])) {
       if (patch[key] !== undefined) el[key] = patch[key]
     }
@@ -182,7 +248,8 @@ function applyCommand(doc, cmd) {
     if (!items.length) return { ok: false, error: '没有可对齐的元素' }
     let box
     if (ref === 'artboard') {
-      box = { x: 0, y: 0, w: next.artboard.width, h: next.artboard.height }
+      const board = boardById(next, items[0].board)
+      box = { x: 0, y: 0, w: board.width, h: board.height }
     } else {
       const minX = Math.min.apply(null, items.map(function (el) { return el.x }))
       const minY = Math.min.apply(null, items.map(function (el) { return el.y }))
@@ -212,15 +279,18 @@ function applyCommand(doc, cmd) {
 }
 
 function summarize(doc) {
-  const a = doc.artboard
   const lines = []
-  lines.push('版面「' + doc.name + '」 ' + a.width + '×' + a.height + 'mm · 出血 ' + a.bleed + 'mm · 边距 ' + a.margin + 'mm · ' + doc.dpi + 'dpi · ' + doc.elements.length + ' 个元素')
+  lines.push('版面「' + doc.name + '」 ' + doc.artboards.length + ' 个画板 · ' + doc.dpi + 'dpi · ' + doc.elements.length + ' 个元素')
   const sel = {}
   for (const id of doc.selection) sel[id] = true
-  doc.elements.forEach(function (el, i) {
-    lines.push((i + 1) + '. ' + el.id + ' ' + elementSummary(el) + (sel[el.id] ? '  [选中]' : ''))
+  doc.artboards.forEach(function (board, i) {
+    lines.push('画板 ' + (i + 1) + '. ' + board.id + ' 「' + board.name + '」 ' + board.width + '×' + board.height + 'mm · 出血 ' + board.bleed + ' · 边距 ' + board.margin + (board.id === doc.activeBoard ? '  [当前]' : ''))
+    const items = doc.elements.filter(function (el) { return el.board === board.id })
+    if (!items.length) lines.push('  （空画板）')
+    items.forEach(function (el, j) {
+      lines.push('  ' + (j + 1) + '. ' + el.id + ' ' + elementSummary(el) + (sel[el.id] ? '  [选中]' : ''))
+    })
   })
-  if (!doc.elements.length) lines.push('（空版面）')
   return lines.join('\n')
 }
 
@@ -228,6 +298,9 @@ module.exports = {
   TYPE_DEFAULTS: TYPE_DEFAULTS,
   uid: uid,
   createDoc: createDoc,
+  normalizeBoard: normalizeBoard,
+  boardById: boardById,
+  activeBoard: activeBoard,
   normalizeElement: normalizeElement,
   cloneDoc: cloneDoc,
   applyCommand: applyCommand,

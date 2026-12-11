@@ -25,6 +25,9 @@ function inline(source, spec, replacement, label) {
 const modelSource = await readFile(join(root, 'src', 'model.cjs'), 'utf8')
 const pdfLibSource = await readFile(join(root, 'vendor', 'pdf-lib.min.js'), 'utf8')
 const fontkitSource = await readFile(join(root, 'vendor', 'fontkit.umd.min.js'), 'utf8')
+const pdfjsSource = await readFile(join(root, 'vendor', 'pdf.min.js'), 'utf8')
+const pdfWorkerSource = await readFile(join(root, 'vendor', 'pdf.worker.min.js'), 'utf8')
+const pdfImportSource = await readFile(join(root, 'src', 'pdf-import.cjs'), 'utf8')
 const css = await readFile(join(root, 'src', 'layout.css'), 'utf8')
 let client = await readFile(join(root, 'src', 'client.cjs'), 'utf8')
 client = inline(client, './model.cjs',
@@ -35,7 +38,11 @@ client = inline(client, './layout.css', JSON.stringify(css), './layout.css')
 // the client source can use PDFLib / fontkit without touching window.
 client = 'var PDFLib = (function () { var module = { exports: {} }; var exports = module.exports;' + pdfLibSource +
   ';return module.exports; })();var fontkit = (function () { var module = { exports: {} }; var exports = module.exports;' + fontkitSource +
-  ';return module.exports; })();' + client
+  ';return module.exports; })();' +
+  'var pdfjsLib = (function () { var module = { exports: {} }; var exports = module.exports;' + pdfjsSource +
+  ';return module.exports; })();var PDF_WORKER_SOURCE = ' + JSON.stringify(pdfWorkerSource) + ';' +
+  'var PdfImportLib = (function () { var module = { exports: {} }; var exports = module.exports;' + pdfImportSource +
+  ';return module.exports; })();var createPdfImporter = PdfImportLib.createPdfImporter;' + client
 
 if (/require\((['"])\.\//.test(client)) throw new Error('src/client.cjs still contains a relative require')
 

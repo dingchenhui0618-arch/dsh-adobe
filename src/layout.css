@@ -231,3 +231,24 @@
 .ls-menu-note { padding: 2px 8px 6px; font-size: 9px; color: var(--ls-faint); line-height: 1.5; }
 
 .ls-overflow { position: absolute; border: 1px dashed var(--ls-danger); background: rgba(255, 98, 89, 0.08); pointer-events: none; }
+
+.ls-boards {
+  display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 12px;
+  border-bottom: 1px solid var(--ls-line); background: var(--ls-bg); flex: none;
+  overflow-x: auto;
+}
+.ls-boards::-webkit-scrollbar { height: 0; }
+.ls-board-tab {
+  display: inline-flex; align-items: baseline; gap: 6px; height: 26px; padding: 0 10px;
+  border: 1px solid transparent; border-radius: var(--ls-r); background: transparent;
+  color: var(--ls-muted); cursor: pointer; white-space: nowrap;
+}
+.ls-board-tab:hover { color: var(--ls-text); background: var(--ls-surface-2); }
+.ls-board-tab[data-on="1"] { color: var(--ls-text); background: var(--ls-surface-2); border-color: var(--ls-line-strong); }
+.ls-board-name { font-size: 11px; }
+.ls-board-size { font-size: 9px; color: var(--ls-faint); font-variant-numeric: tabular-nums; }
+.ls-board-add {
+  height: 26px; padding: 0 8px; border: 1px dashed var(--ls-line-strong); border-radius: var(--ls-r);
+  background: transparent; color: var(--ls-muted); cursor: pointer; white-space: nowrap; font-size: 11px;
+}
+.ls-board-add:hover { color: var(--ls-text); border-color: var(--ls-accent); }

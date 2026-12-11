@@ -26,7 +26,7 @@ test('host registers its routes and four tools', () => {
 test('layout_doc reports an empty A4 board', async () => {
   const value = await tools.get('layout_doc').execute({}, {})
   assert.match(value.text, /210×297mm/)
-  assert.match(value.text, /空版面/)
+  assert.match(value.text, /空画板/)
 })
 
 test('layout_edit adds and updates text, one undo step per batch', async () => {
@@ -45,8 +45,8 @@ test('layout_edit adds and updates text, one undo step per batch', async () => {
   assert.doesNotMatch(value.text, /主标题/)
 })
 
-test('layout_export refuses without an open panel', async () => {
-  await assert.rejects(tools.get('layout_export').execute({ format: 'png' }, {}), /面板没有打开/)
+test('layout_export refuses without a connected DSH page', async () => {
+  await assert.rejects(tools.get('layout_export').execute({ format: 'png' }, {}), /DSH 页面没有连接/)
 })
 
 test('cleanup', async () => { await rm(home, { recursive: true, force: true }) })

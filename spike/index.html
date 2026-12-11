@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>PDF import spike / offline proof</title>
+<style>
+  :root {
+    --bg: #f1eee7;
+    --surface: #fffdf9;
+    --surface-2: #f7f3eb;
+    --border: #d9d2c4;
+    --border-strong: #b9b0a0;
+    --text: #191713;
+    --muted: #746c5e;
+    --faint: #a49b8b;
+    --accent: #d94f2b;
+    --accent-soft: #fbe7df;
+    --ok: #1d6b4c;
+    --ok-soft: #e4f1e9;
+    --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-12);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  .mark {
+    display: grid;
+    grid-template-columns: repeat(2, 5px);
+    gap: 2px;
+    width: 12px;
+    height: 12px;
+  }
+  .mark i { background: var(--text); }
+  .mark i:last-child { background: var(--accent); }
+  .brand .divider { color: var(--faint); }
+  .brand .muted { color: var(--muted); font-weight: 400; letter-spacing: .08em; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 112px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    color: var(--muted);
+    background: var(--surface);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    transition: color .16s ease, border-color .16s ease, background .16s ease;
+  }
+  .badge:before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+  .badge.ok {
+    color: var(--ok);
+    border-color: #a9c8b7;
+    background: var(--ok-soft);
+  }
+  .badge.ok:before { background: var(--ok); }
+  .badge.err {
+    color: #8f2f19;
+    border-color: #ddb1a4;
+    background: #fae9e3;
+  }
+  .badge.err:before { background: #a7351c; }
+  main {
+    width: 100%;
+    max-width: 1168px;
+    margin: 0 auto;
+    padding: var(--space-8) var(--space-12) var(--space-12);
+    display: grid;
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    gap: var(--space-12);
+    align-items: start;
+  }
+  .proof-column { min-width: 0; }
+  .paper-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px var(--space-2);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .paper-caption .dot {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: 1px;
+  }
+  .paper-stage {
+    position: relative;
+    isolation: isolate;
+    width: min(100%, 430px);
+    margin: 0 auto;
+    padding: var(--space-2);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .paper-stage:after {
+    content: "";
+    position: absolute;
+    right: -9px;
+    bottom: -9px;
+    width: 100%;
+    height: 100%;
+    border-right: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
+    pointer-events: none;
+    z-index: -1;
+  }
+  .paper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 210 / 297;
+    background: #fff;
+    box-shadow: 0 16px 36px rgba(38, 31, 20, .13);
+    overflow: hidden;
+  }
+  .paper img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity .24s ease;
+  }
+  .paper img.ready { opacity: 1; }
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: var(--space-8);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .08em;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .paper-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+    width: min(100%, 430px);
+    margin: var(--space-4) auto 0;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .paper-foot span:last-child { text-align: right; white-space: nowrap; }
+  .meta { padding-top: 2px; min-width: 0; }
+  .eyebrow {
+    margin: 0 0 var(--space-4);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    max-width: 560px;
+    font-family: var(--display);
+    font-size: clamp(40px, 5vw, 60px);
+    font-weight: 600;
+    line-height: .98;
+    letter-spacing: -.045em;
+  }
+  h1 .soft { color: var(--muted); font-weight: 400; }
+  .lede {
+    max-width: 510px;
+    margin: var(--space-4) 0 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .lede code {
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: var(--space-8);
+    border-top: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border);
+  }
+  .stat {
+    padding: var(--space-4) var(--space-4) var(--space-3) 0;
+  }
+  .stat:nth-child(even) {
+    padding-left: var(--space-6);
+    border-left: 1px solid var(--border);
+  }
+  .stat:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  .stat-label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+  .stat-value {
+    display: block;
+    font-family: var(--mono);
+    font-size: clamp(24px, 2.6vw, 32px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-note {
+    display: block;
+    margin-top: 6px;
+    color: var(--faint);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .03em;
+  }
+  .rows { margin: var(--space-6) 0 0; }
+  .row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-6);
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .row dt { color: var(--muted); }
+  .row dd {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .checks {
+    margin: var(--space-6) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 5px 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .check:before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border: 1px solid var(--faint);
+    background: transparent;
+  }
+  .check.ok { color: var(--text); }
+  .check.ok:before { border-color: var(--ok); background: var(--ok); }
+  .error-box {
+    display: none;
+    margin-top: var(--space-6);
+    padding: var(--space-4);
+    border: 1px solid #d7a99b;
+    background: #fae9e3;
+    color: #6e2512;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .error-box.show { display: block; }
+  @media (max-width: 880px) {
+    .topbar { padding: var(--space-4) var(--space-6); }
+    main {
+      grid-template-columns: 1fr;
+      gap: var(--space-8);
+      padding: var(--space-6);
+    }
+    .paper-stage, .paper-foot { max-width: 390px; }
+    h1 { font-size: clamp(40px, 10vw, 58px); }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>DSH Layout Studio</span>
+      <span class="divider">/</span>
+      <span class="muted">PDF import spike</span>
+    </div>
+    <span class="badge" id="status" role="status">Rendering</span>
+  </header>
+
+  <main>
+    <section class="proof-column" aria-label="Rendered first page">
+      <div class="paper-caption">
+        <span><span class="dot"></span>First page output</span>
+        <span id="captionDpi">200 DPI</span>
+      </div>
+      <div class="paper-stage">
+        <div class="paper">
+          <div class="placeholder" id="placeholder">Rendering first page<br>from local PDF.js worker</div>
+          <img id="preview" alt="First page of test.pdf rendered to PNG by pdf.js">
+        </div>
+      </div>
+      <div class="paper-foot">
+        <span>Source: test.pdf, 2 pages</span>
+        <span>Page 2 not rendered</span>
+      </div>
+    </section>
+
+    <section class="meta" aria-label="Import result">
+      <p class="eyebrow">Runtime evidence / Chromium</p>
+      <h1>PDF to PNG,<br><span class="soft">fully offline.</span></h1>
+      <p class="lede">Vendored UMD <code>pdf.js 3.11.174</code>. The worker starts from a Blob URL; no PDF.js request leaves the local origin.</p>
+
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">PNG pixels</span>
+          <strong class="stat-value" id="statPixels">—</strong>
+          <span class="stat-note" id="statMegapixels">awaiting render</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Physical size</span>
+          <strong class="stat-value" id="statMm">—</strong>
+          <span class="stat-note">points x 25.4 / 72</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Page count</span>
+          <strong class="stat-value" id="statPages">—</strong>
+          <span class="stat-note">first page only</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">PNG payload</span>
+          <strong class="stat-value" id="statBytes">—</strong>
+          <span class="stat-note" id="statNonWhite">non-blank check pending</span>
+        </div>
+      </div>
+
+      <dl class="rows">
+        <div class="row"><dt>Physical dimensions</dt><dd id="rowPhysical">—</dd></div>
+        <div class="row"><dt>Pixel dimensions</dt><dd id="rowPixels">—</dd></div>
+        <div class="row"><dt>PDF.js version</dt><dd id="rowVersion">—</dd></div>
+        <div class="row"><dt>Worker source</dt><dd id="rowWorker">—</dd></div>
+      </dl>
+
+      <ul class="checks" id="checks" aria-label="Assertions">
+        <li class="check" data-check="png">PNG data URL decodes</li>
+        <li class="check" data-check="blank">First page contains visible content</li>
+        <li class="check" data-check="worker">Worker URL is a local blob</li>
+        <li class="check" data-check="page">All pages counted; page 1 rendered</li>
+      </ul>
+      <div class="error-box" id="errorBox"></div>
+    </section>
+  </main>
+
+  <script src="../vendor/pdf.min.js"></script>
+  <script src="../src/pdf-import.cjs"></script>
+  <script>
+    (function () {
+      'use strict';
+      var statusEl = document.getElementById('status');
+      var errorBox = document.getElementById('errorBox');
+      var preview = document.getElementById('preview');
+      var placeholder = document.getElementById('placeholder');
+      var checksEl = document.getElementById('checks');
+
+      window.__PDF_IMPORT_READY__ = false;
+      window.__PDF_IMPORT_RESULT__ = null;
+      window.__PDF_IMPORT_ERROR__ = null;
+      window.__PDF_IMPORT_DATA_URL__ = null;
+
+      function fail(error) {
+        var message = error && error.stack ? error.stack : String(error);
+        window.__PDF_IMPORT_ERROR__ = message;
+        window.__PDF_IMPORT_READY__ = true;
+        statusEl.className = 'badge err';
+        statusEl.textContent = 'Failed';
+        errorBox.textContent = message;
+        errorBox.classList.add('show');
+        placeholder.innerHTML = 'Render failed<br>see runtime evidence';
+        console.error(error);
+      }
+
+      function fmtBytes(bytes) {
+        if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return bytes + ' B';
+      }
+
+      function inspectPng(dataUrl) {
+        return new Promise(function (resolve, reject) {
+          var img = new Image();
+          img.onload = function () {
+            var canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            var context = canvas.getContext('2d', { alpha: false });
+            context.drawImage(img, 0, 0);
+
+            var data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            var step = 4;
+            var sampled = 0;
+            var nonWhite = 0;
+            var colors = new Set();
+            for (var y = 0; y < canvas.height; y += step) {
+              for (var x = 0; x < canvas.width; x += step) {
+                var i = (y * canvas.width + x) * 4;
+                var r = data[i], g = data[i + 1], b = data[i + 2];
+                sampled++;
+                if (r < 250 || g < 250 || b < 250) nonWhite++;
+                if (colors.size < 4096) colors.add((r << 16) | (g << 8) | b);
+              }
+            }
+
+            var base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+            resolve({
+              width: img.naturalWidth,
+              height: img.naturalHeight,
+              pngBytes: atob(base64).length,
+              nonWhitePixels: nonWhite,
+              sampledPixels: sampled,
+              nonWhiteRatio: nonWhite / sampled,
+              uniqueColors: colors.size,
+            });
+          };
+          img.onerror = function () { reject(new Error('The PNG data URL could not be decoded')) };
+          img.src = dataUrl;
+        });
+      }
+
+      function setCheck(name, ok) {
+        var el = checksEl.querySelector('[data-check="' + name + '"]');
+        if (el) el.classList.toggle('ok', !!ok);
+      }
+
+      (async function () {
+        try {
+          if (!window.pdfjsLib) throw new Error('pdfjsLib missing: vendor/pdf.min.js did not load');
+          if (!window.PdfImport) throw new Error('PdfImport missing: src/pdf-import.cjs did not load');
+
+          var workerResponse = await fetch('../vendor/pdf.worker.min.js');
+          if (!workerResponse.ok) throw new Error('worker fetch failed: HTTP ' + workerResponse.status);
+          var workerSource = await workerResponse.text();
+          if (workerSource.length < 100000) throw new Error('worker source looks truncated');
+
+          var pdfResponse = await fetch('./test.pdf');
+          if (!pdfResponse.ok) throw new Error('test.pdf fetch failed: HTTP ' + pdfResponse.status);
+          var pdfBytes = await pdfResponse.arrayBuffer();
+
+          var importer = window.PdfImport.createPdfImporter({
+            PDFLibLike: window.pdfjsLib,
+            workerSource: workerSource,
+          });
+          var started = performance.now();
+          var result = await importer.renderFirstPage(pdfBytes, { dpi: 200 });
+          var elapsed = Math.round(performance.now() - started);
+
+          var stats = await inspectPng(result.pngDataUrl);
+          window.__PDF_IMPORT_DATA_URL__ = result.pngDataUrl;
+          preview.src = result.pngDataUrl;
+          await preview.decode();
+          preview.classList.add('ready');
+          placeholder.style.display = 'none';
+
+          var workerUrl = window.pdfjsLib.GlobalWorkerOptions.workerSrc;
+          var workerIsBlob = typeof workerUrl === 'string' && workerUrl.indexOf('blob:') === 0;
+          var allGood = stats.width > 0 && stats.nonWhitePixels > 500 &&
+            workerIsBlob && result.pageCount > 1;
+
+          document.getElementById('captionDpi').textContent = '200 DPI';
+          document.getElementById('statPixels').textContent = stats.width + ' x ' + stats.height;
+          document.getElementById('statMegapixels').textContent =
+            (stats.width * stats.height / 1000000).toFixed(2) + ' MP / ' + elapsed + ' ms';
+          document.getElementById('statMm').textContent =
+            result.widthMm.toFixed(1) + ' x ' + result.heightMm.toFixed(1);
+          document.getElementById('statPages').textContent = String(result.pageCount);
+          document.getElementById('statBytes').textContent = fmtBytes(stats.pngBytes);
+          document.getElementById('statNonWhite').textContent =
+            (stats.nonWhiteRatio * 100).toFixed(1) + '% sampled pixels non-white';
+          document.getElementById('rowPhysical').textContent =
+            result.widthMm.toFixed(2) + ' x ' + result.heightMm.toFixed(2) + ' mm';
+          document.getElementById('rowPixels').textContent =
+            stats.width + ' x ' + stats.height + ' px';
+          document.getElementById('rowVersion').textContent = window.pdfjsLib.version || 'unknown';
+          document.getElementById('rowWorker').textContent =
+            workerIsBlob ? 'blob URL / ' + fmtBytes(workerSource.length) : String(workerUrl);
+
+          setCheck('png', stats.width > 0 && /^data:image\/png;base64,/.test(result.pngDataUrl));
+          setCheck('blank', stats.nonWhitePixels > 500);
+          setCheck('worker', workerIsBlob);
+          setCheck('page', result.pageCount > 1);
+
+          window.__PDF_IMPORT_RESULT__ = {
+            pngWidth: stats.width,
+            pngHeight: stats.height,
+            widthMm: result.widthMm,
+            heightMm: result.heightMm,
+            pageCount: result.pageCount,
+            pngBytes: stats.pngBytes,
+            nonWhitePixels: stats.nonWhitePixels,
+            sampledPixels: stats.sampledPixels,
+            nonWhiteRatio: stats.nonWhiteRatio,
+            uniqueColors: stats.uniqueColors,
+            pngPrefix: result.pngDataUrl.slice(0, 22),
+            workerIsBlob: workerIsBlob,
+            workerTextBytes: workerSource.length,
+            pdfjsVersion: window.pdfjsLib.version,
+            elapsedMs: elapsed,
+            allGood: allGood,
+          };
+
+          statusEl.className = allGood ? 'badge ok' : 'badge err';
+          statusEl.textContent = allGood ? 'Verified' : 'Check failed';
+          window.__PDF_IMPORT_READY__ = true;
+        } catch (error) {
+          fail(error);
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>

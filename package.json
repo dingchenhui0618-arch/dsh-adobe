@@ -1,6 +1,6 @@
 {
   "name": "dsh-layout-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Offline vector layout studio in the DSH sidebar: artboards in mm, real typography, layers, guides and snapping; every edit is also a tool call so the agent and the human share one document.",
   "type": "module",
   "main": "lib/index.js",

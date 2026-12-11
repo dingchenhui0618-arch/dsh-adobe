@@ -186,7 +186,7 @@ export function apply(ctx, config) {
 
   function requestRender(opts, timeoutMs) {
     if (!state.clients.size) {
-      return Promise.reject(new Error('「排版」面板没有打开。先让用户打开 DSH 里的「排版」标签页，再导出或预览。'))
+      return Promise.reject(new Error('DSH 页面没有连接：排版插件的客户端还没加载。刷新 DSH 页面后再导出。'))
     }
     const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
     const limit = timeoutMs || 25000
@@ -334,7 +334,7 @@ export function apply(ctx, config) {
 
     disposers.push(ctx.tools.register({
       name: 'layout_doc',
-      description: '读取 DSH「排版」面板里当前版面的结构：画板尺寸（mm）、出血/边距、每个元素的 id、类型、位置尺寸、文字摘要、选中状态。改版面或导出前先调它拿 id。',
+      description: '读取 DSH「排版」面板里当前文档的结构：每个画板的 id、名称、尺寸（mm）、出血/边距，当前画板，以及每个元素的 id、类型、位置尺寸、文字摘要、选中状态。改版面或导出前先调它拿 id。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       output: {
         schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } }, required: ['text'] },
@@ -349,7 +349,8 @@ export function apply(ctx, config) {
       name: 'layout_edit',
       description:
         '改「排版」面板里的版面，一条命令一步，整批要么全成要么全不改。命令：' +
-        'element.add（element: {type: text|rect|ellipse|line|image, x, y, w, h, ...}）、' +
+        'artboard.add（artboard: {name,width,height,bleed,margin}，新画板会成为当前画板）、artboard.update（id, patch）、artboard.remove（id，至少留一个）、artboard.activate（id）、' +
+        'element.add（element: {type: text|rect|ellipse|line|image, x, y, w, h, board?, ...}，不给 board 就放当前画板）、' +
         'element.update（id, patch）、element.remove（id 或 ids）、element.reorder（id, to）、' +
         'elements.align（ids, mode: left|hcenter|right|top|vcenter|bottom, ref: artboard|selection）、' +
         'selection.set（ids）、doc.update（patch: {name, artboard:{width,height,bleed,margin}, dpi, background}）、' +
@@ -386,8 +387,8 @@ export function apply(ctx, config) {
     disposers.push(ctx.tools.register({
       name: 'layout_export',
       description:
-        '把当前版面导出成本地文件：png（按画板 dpi 光栅化）、svg（矢量）、pdf（RGB/CMYK 近似，带出血框与裁切线）、ai（PDF 兼容 .ai，Illustrator 可直接打开）。返回绝对路径，可直接给用户下载或再用 read_image 看。' +
-        '可传 cmyk 与 marks。需要「排版」面板开着——导出由面板按真实字体和素材画，保证和用户看到的一致。',
+        '把当前文档导出成本地文件：png（当前画板，按 dpi 光栅化）、svg（当前画板矢量）、pdf（每个画板一页，RGB/CMYK 近似，带出血框与裁切线）、ai（PDF 兼容 .ai，每个画板一页，Illustrator 可直接打开）。返回绝对路径，可直接给用户下载或再用 read_image 看。' +
+        '可传 cmyk 与 marks。只要 DSH 页面开着就能导——插件里有常驻导出器，不需要打开「排版」标签页。',
       parameters: {
         type: 'object',
         additionalProperties: false,

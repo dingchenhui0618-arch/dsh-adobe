@@ -98,7 +98,7 @@ function indexHtml() {
     '<script src="/lib/client.js"></script>' +
     '<script>' +
     'var root=document.getElementById("root");' +
-    'var side=location.search.indexOf("side=1")>=0;var fake={effect:function(fn){return fn()},get:function(name){if(name==="sidebarRightTabs")return{register:function(){return function(){}}};if(name==="sidebarRight")return{openTab:function(){}};return null},slots:{inject:function(name,fn){if(side&&name==="conversation.view")return;fn()},register:function(def,Comp){if(side&&def.name==="conversation.view")return;ReactDOM.createRoot(root).render(React.createElement(Comp))}}};' +
+    'var side=location.search.indexOf("side=1")>=0;var headless=location.search.indexOf("headless=1")>=0;var fake={effect:function(fn){return fn()},get:function(name){if(name==="sidebarRightTabs")return{register:function(){return function(){}}};if(name==="sidebarRight")return{openTab:function(){}};return null},slots:{inject:function(name,fn){if(side&&name==="conversation.view")return;fn()},register:function(def,Comp){if(headless)return;if(side&&def.name==="conversation.view")return;ReactDOM.createRoot(root).render(React.createElement(Comp))}}};' +
     'window.__plugin.apply(fake);' +
     '</script></body></html>'
 }
