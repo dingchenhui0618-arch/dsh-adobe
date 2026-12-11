@@ -1,0 +1,407 @@
+// Host half of dsh-layout-studio.
+//
+// Owns the one document, serves its bytes to the panel, and exposes the same
+// command bus as agent tools. The browser never invents state: it renders the
+// host document and posts commands, so a human drag and an agent edit are the
+// same kind of change and both can undo each other.
+
+import { createRequire } from 'node:module'
+import { promises as fsp } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+
+const require = createRequire(import.meta.url)
+const model = require('./model.cjs')
+
+const PREFIX = '/dsh-layout-studio'
+const MAX_BODY = 96 * 1024 * 1024
+const HOME = process.env.DSH_LAYOUT_STUDIO_HOME || path.join(os.homedir(), '.dsh', 'layout-studio')
+const DOC_FILE = path.join(HOME, 'doc.json')
+const ASSET_DIR = path.join(HOME, 'assets')
+const EXPORT_DIR = path.join(HOME, 'exports')
+
+const MIME = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.svg': 'image/svg+xml', '.avif': 'image/avif',
+}
+
+function ensureDirs() {
+  for (const dir of [HOME, ASSET_DIR, EXPORT_DIR]) {
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  }
+}
+
+function loadDoc() {
+  ensureDirs()
+  try {
+    const raw = readFileSync(DOC_FILE, 'utf8')
+    return model.createDoc(JSON.parse(raw))
+  } catch (error) {
+    return null
+  }
+}
+
+function stamp() {
+  const d = new Date()
+  const p = (n, w) => String(n).padStart(w || 2, '0')
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds())
+}
+
+function json(res, status, body) {
+  const text = JSON.stringify(body)
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(text)
+}
+
+function readBody(req, limit) {
+  return new Promise(function (resolve) {
+    let settled = false
+    let size = 0
+    const chunks = []
+    function done(v) { if (!settled) { settled = true; resolve(v) } }
+    req.on('data', function (chunk) {
+      if (settled) return
+      size += chunk.length
+      if (size > limit) { done({ tooLarge: true }); req.destroy(); return }
+      chunks.push(chunk)
+    })
+    req.on('end', function () {
+      if (settled) return
+      try { done({ value: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') }) }
+      catch (error) { done({ error: '请求体不是合法 JSON' }) }
+    })
+    req.on('error', function () { done({ error: '读取请求体失败' }) })
+  })
+}
+
+function safeName(name, fallback) {
+  const base = String(name || '').replace(/[^\w.\-\u4e00-\u9fa5]+/g, '-').replace(/^-+|-+$/g, '')
+  return (base || fallback).slice(0, 80)
+}
+
+export const name = 'dsh-layout-studio'
+export const inject = ['webServer', 'tools']
+
+export function apply(ctx, config) {
+  const settings = config && typeof config === 'object' ? config : {}
+  ensureDirs()
+
+  const state = {
+    doc: loadDoc() || model.createDoc({ name: '未命名版面' }),
+    clients: new Set(),
+    past: [],
+    future: [],
+    saveTimer: null,
+  }
+
+  function persistNow() {
+    if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null }
+    try {
+      writeFileSync(DOC_FILE, JSON.stringify(state.doc))
+    } catch (error) {
+      // keep going: a failed autosave must not break editing
+    }
+  }
+
+  function persist() {
+    if (state.saveTimer) clearTimeout(state.saveTimer)
+    state.saveTimer = setTimeout(persistNow, 350)
+  }
+
+  function broadcast(payload) {
+    const line = 'data: ' + JSON.stringify(payload) + '\n\n'
+    for (const res of state.clients) {
+      try { res.write(line) } catch (error) { state.clients.delete(res) }
+    }
+  }
+
+  function pushHistory(doc) {
+    state.past.push(doc)
+    if (state.past.length > 80) state.past.shift()
+    state.future.length = 0
+  }
+
+  function applyBatch(commands, source) {
+    if (!Array.isArray(commands) || !commands.length) return { ok: false, error: '没有命令' }
+    const before = state.doc
+    let doc = before
+    let historyDirty = false
+    for (let i = 0; i < commands.length; i++) {
+      const cmd = commands[i]
+      if (cmd && cmd.type === 'history.undo') {
+        if (!state.past.length) return { ok: false, error: '没有可撤销的操作' }
+        state.future.push(doc)
+        doc = state.past.pop()
+        historyDirty = true
+        continue
+      }
+      if (cmd && cmd.type === 'history.redo') {
+        if (!state.future.length) return { ok: false, error: '没有可重做的操作' }
+        state.past.push(doc)
+        doc = state.future.pop()
+        historyDirty = true
+        continue
+      }
+      const result = model.applyCommand(doc, cmd)
+      if (!result.ok) return { ok: false, error: '第 ' + (i + 1) + ' 条命令失败：' + result.error, index: i }
+      doc = result.doc
+    }
+    if (doc !== before) {
+      if (!historyDirty) pushHistory(before)
+      state.doc = doc
+      persist()
+      broadcast({ type: 'state', doc: doc, source: source || 'unknown' })
+    }
+    return { ok: true, doc: doc }
+  }
+
+  const pending = new Map()
+
+  function requestRender(opts, timeoutMs) {
+    if (!state.clients.size) {
+      return Promise.reject(new Error('「排版」面板没有打开。先让用户打开 DSH 里的「排版」标签页，再导出或预览。'))
+    }
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    const limit = timeoutMs || 25000
+    return new Promise(function (resolve, reject) {
+      const timer = setTimeout(function () {
+        pending.delete(id)
+        reject(new Error('面板在 ' + Math.round(limit / 1000) + ' 秒内没有返回画面。面板可能被切走或卡住了。'))
+      }, limit)
+      pending.set(id, { resolve: resolve, reject: reject, timer: timer })
+      broadcast({ type: 'render', id: id, doc: state.doc, format: opts.format, dpi: opts.dpi, pixelRatio: opts.pixelRatio, reason: opts.reason })
+    })
+  }
+
+  ctx.effect(function () {
+    const dispose = ctx.webServer.register({
+      kind: 'prefix',
+      path: PREFIX,
+      handler: async function (req, res) {
+        try {
+          const url = new URL(req.url, 'http://localhost')
+          const route = url.pathname.slice(PREFIX.length) || '/'
+          const method = req.method || 'GET'
+
+          if (method === 'GET' && route === '/state') {
+            json(res, 200, { ok: true, doc: state.doc, clients: state.clients.size })
+            return
+          }
+
+          if (method === 'GET' && route === '/events') {
+            res.writeHead(200, {
+              'content-type': 'text/event-stream; charset=utf-8',
+              'cache-control': 'no-cache, no-transform',
+              connection: 'keep-alive',
+              'x-accel-buffering': 'no',
+            })
+            res.write('retry: 1500\n\n')
+            res.write('data: ' + JSON.stringify({ type: 'state', doc: state.doc, source: 'hello' }) + '\n\n')
+            state.clients.add(res)
+            const beat = setInterval(function () { try { res.write(': ping\n\n') } catch (error) { /* closed */ } }, 15000)
+            const done = function () { clearInterval(beat); state.clients.delete(res) }
+            req.on('close', done)
+            req.on('error', done)
+            res.on('close', done)
+            return
+          }
+
+          if (method === 'GET' && route.indexOf('/asset/') === 0) {
+            const file = path.basename(route.slice('/asset/'.length))
+            const full = path.join(ASSET_DIR, file)
+            if (!full.startsWith(ASSET_DIR) || !existsSync(full)) { json(res, 404, { ok: false, error: '没有这个素材' }); return }
+            const ext = path.extname(full).toLowerCase()
+            res.statusCode = 200
+            res.setHeader('content-type', MIME[ext] || 'application/octet-stream')
+            res.setHeader('cache-control', 'public, max-age=31536000, immutable')
+            res.end(readFileSync(full))
+            return
+          }
+
+          if (method !== 'POST') { json(res, 405, { ok: false, error: 'method not allowed' }); return }
+
+          const body = await readBody(req, MAX_BODY)
+          if (body.tooLarge) { json(res, 413, { ok: false, error: '请求体太大' }); return }
+          if (body.error) { json(res, 400, { ok: false, error: body.error }); return }
+          const payload = body.value || {}
+
+          if (route === '/command') {
+            const result = applyBatch(payload.commands, payload.source || 'human')
+            json(res, result.ok ? 200 : 400, result.ok ? { ok: true, doc: result.doc } : { ok: false, error: result.error })
+            return
+          }
+
+          if (route === '/save') {
+            const b64 = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '')
+            const buf = Buffer.from(b64, 'base64')
+            if (!buf.length) { json(res, 400, { ok: false, error: '没有导出数据' }); return }
+            const format = payload.format === 'svg' ? 'svg' : 'png'
+            const name = safeName(payload.name, 'layout') + '-' + stamp() + '.' + format
+            const full = path.join(EXPORT_DIR, name)
+            await fsp.writeFile(full, buf)
+            json(res, 200, { ok: true, path: full, name: name, bytes: buf.length })
+            return
+          }
+
+          if (route === '/asset') {
+            const b64 = String(payload.base64 || '')
+            const m = b64.match(/^data:([^;]+);base64,(.*)$/)
+            const data = m ? m[2] : b64
+            if (!data) { json(res, 400, { ok: false, error: '没有图片数据' }); return }
+            const ext = m ? ('.' + (m[1].split('/')[1] || 'png').replace('jpeg', 'jpg')) : '.png'
+            const buf = Buffer.from(data, 'base64')
+            if (buf.length > MAX_BODY) { json(res, 413, { ok: false, error: '图片太大' }); return }
+            const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)
+            const file = hash + ext
+            await fsp.writeFile(path.join(ASSET_DIR, file), buf)
+            json(res, 200, { ok: true, url: PREFIX + '/asset/' + file, file: file, bytes: buf.length })
+            return
+          }
+
+          if (route === '/upload') {
+            const entry = pending.get(String(payload.id || ''))
+            if (!entry) { json(res, 404, { ok: false, error: '这个渲染请求已经过期' }); return }
+            if (payload.error) { clearTimeout(entry.timer); pending.delete(payload.id); entry.reject(new Error(String(payload.error))); json(res, 200, { ok: true }); return }
+            clearTimeout(entry.timer)
+            pending.delete(payload.id)
+            const b64 = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '')
+            const buf = Buffer.from(b64, 'base64')
+            const format = payload.format === 'svg' ? 'svg' : 'png'
+            const name = safeName(payload.name, 'layout') + '-' + stamp() + '.' + format
+            const full = path.join(EXPORT_DIR, name)
+            await fsp.writeFile(full, buf)
+            entry.resolve({ path: full, name: name, bytes: buf.length, format: format })
+            json(res, 200, { ok: true, path: full })
+            return
+          }
+
+          json(res, 404, { ok: false, error: '未知接口：' + route })
+        } catch (error) {
+          try { json(res, 500, { ok: false, error: String((error && error.message) || error) }) } catch (inner) { /* gone */ }
+        }
+      },
+    })
+    return function () { if (typeof dispose === 'function') dispose() }
+  }, 'dsh-layout-studio: routes')
+
+  function toolResult(text, extra) {
+    return Object.assign({ text: text }, extra || {})
+  }
+
+  function summaryText() {
+    return model.summarize(state.doc)
+  }
+
+  ctx.effect(function () {
+    const disposers = []
+
+    disposers.push(ctx.tools.register({
+      name: 'layout_doc',
+      description: '读取 DSH「排版」面板里当前版面的结构：画板尺寸（mm）、出血/边距、每个元素的 id、类型、位置尺寸、文字摘要、选中状态。改版面或导出前先调它拿 id。',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } }, required: ['text'] },
+        render: function (_args, value) { return [{ type: 'text', text: value.text }] },
+      },
+      async execute() {
+        return toolResult(summaryText())
+      },
+    }))
+
+    disposers.push(ctx.tools.register({
+      name: 'layout_edit',
+      description:
+        '改「排版」面板里的版面，一条命令一步，整批要么全成要么全不改。命令：' +
+        'element.add（element: {type: text|rect|ellipse|line|image, x, y, w, h, ...}）、' +
+        'element.update（id, patch）、element.remove（id 或 ids）、element.reorder（id, to）、' +
+        'elements.align（ids, mode: left|hcenter|right|top|vcenter|bottom, ref: artboard|selection）、' +
+        'selection.set（ids）、doc.update（patch: {name, artboard:{width,height,bleed,margin}, dpi, background}）、' +
+        'history.undo、history.redo。几何单位 mm，字号 pt。文字元素可设 text、fontFamily、fontSize、fontWeight、lineHeight、letterSpacing、color、align。' +
+        '改完人马上能在面板里看到；也支持数组里一次传多条命令。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          commands: {
+            type: 'array',
+            description: '命令数组；也接受一个 JSON 字符串',
+            items: { type: 'object', additionalProperties: true },
+          },
+        },
+        required: ['commands'],
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } }, required: ['text'] },
+        render: function (_args, value) { return [{ type: 'text', text: value.text }] },
+      },
+      async execute(args) {
+        let commands = args && args.commands
+        if (typeof commands === 'string') {
+          try { commands = JSON.parse(commands) } catch (error) { throw new Error('commands 不是合法 JSON') }
+        }
+        if (!Array.isArray(commands)) throw new Error('commands 必须是数组')
+        const result = applyBatch(commands, 'agent')
+        if (!result.ok) throw new Error(result.error)
+        return toolResult('已改 ' + commands.length + ' 条命令。当前版面：\n' + summaryText())
+      },
+    }))
+
+    disposers.push(ctx.tools.register({
+      name: 'layout_export',
+      description:
+        '把当前版面导出成本地文件：png（按画板 dpi 光栅化）或 svg（矢量，文字保持可编辑）。返回绝对路径，可直接给用户下载或再用 read_image 看。' +
+        '需要「排版」面板开着——导出由面板按真实字体和素材画，保证和用户看到的一致。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          format: { type: 'string', enum: ['png', 'svg'], description: 'png（默认）或 svg' },
+          name: { type: 'string', description: '文件名前缀，可选' },
+          dpi: { type: 'number', description: 'PNG 输出 dpi，默认跟随版面（300）' },
+        },
+      },
+      output: {
+        schema: {
+          type: 'object', additionalProperties: false,
+          properties: { text: { type: 'string' }, path: { type: 'string' } },
+          required: ['text'],
+        },
+        render: function (_args, value) { return [{ type: 'text', text: value.text }] },
+      },
+      async execute(args) {
+        const format = args && args.format === 'svg' ? 'svg' : 'png'
+        const dpi = args && Number.isFinite(Number(args.dpi)) ? Math.max(72, Math.min(1200, Number(args.dpi))) : state.doc.dpi
+        const out = await requestRender({ format: format, dpi: dpi, reason: 'export' })
+        return toolResult('已导出 ' + format.toUpperCase() + '：' + out.path, { path: out.path })
+      },
+    }))
+
+    disposers.push(ctx.tools.register({
+      name: 'layout_reveal',
+      description: '让「排版」面板打开并显示当前版面（用户在别的标签页时切回来）。改稿前后调一次，确保用户看得到。',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } }, required: ['text'] },
+        render: function (_args, value) { return [{ type: 'text', text: value.text }] },
+      },
+      async execute() {
+        broadcast({ type: 'reveal', doc: state.doc })
+        return toolResult('已请求打开「排版」面板。')
+      },
+    }))
+
+    return function () {
+      for (const dispose of disposers) {
+        try { if (typeof dispose === 'function') dispose() } catch (error) { /* already gone */ }
+      }
+    }
+  }, 'dsh-layout-studio: tools')
+
+  ctx.effect(function () {
+    return function () { persistNow() }
+  }, 'dsh-layout-studio: flush')
+}
