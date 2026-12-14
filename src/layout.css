@@ -14,6 +14,10 @@
   --ls-snap: #ff4d9d;
   --ls-paper-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.06);
   --ls-r: 6px;
+  /* This panel lives in a resizable right sidebar: respond to its own width,
+     not to the width of the window that hosts it. */
+  container-type: inline-size;
+  container-name: ls;
   color-scheme: dark;
   position: relative;
   display: flex;
@@ -107,7 +111,7 @@
   font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase;
 }
 
-.ls-body { display: grid; grid-template-columns: var(--ls-left-w, 184px) 5px minmax(0, 1fr) 5px var(--ls-right-w, 248px); min-height: 0; flex: 1; }
+.ls-body { position: relative; display: grid; grid-template-columns: var(--ls-left-w, 184px) 5px minmax(0, 1fr) 5px var(--ls-right-w, 248px); min-height: 0; flex: 1; }
 .ls-side { background: var(--ls-surface); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .ls-side.ls-left { border-right: 1px solid var(--ls-line); }
 .ls-resizer { position: relative; cursor: col-resize; touch-action: none; z-index: 4; }
@@ -135,7 +139,7 @@
 
 .ls-stage { position: relative; overflow: auto; background-color: #0d0e11; background-image: radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px); background-size: 16px 16px; min-width: 0; }
 .ls-stage-inner { position: relative; padding: 48px 56px 64px; width: max-content; margin: 0 auto; }
-.ls-paper { position: relative; background: #ffffff; box-shadow: var(--ls-paper-shadow); }
+.ls-paper { position: relative; margin: 48px 0 0 48px; background: #ffffff; box-shadow: var(--ls-paper-shadow); }
 .ls-paper svg { display: block; overflow: visible; }
 .ls-ruler { position: absolute; background: var(--ls-bg); color: var(--ls-faint); font-size: 9px; font-variant-numeric: tabular-nums; overflow: hidden; pointer-events: none; }
 .ls-ruler.top { left: 48px; top: 20px; height: 18px; }
@@ -177,7 +181,18 @@
 .ls-seg svg { width: 14px; height: 14px; }
 .ls-hint { font-size: 10px; color: var(--ls-faint); line-height: 1.6; }
 
-.ls-foot { height: 26px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-top: 1px solid var(--ls-line); background: var(--ls-surface); color: var(--ls-faint); font-size: 10px; flex: none; }
+.ls-foot { height: 26px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-top: 1px solid var(--ls-line); background: var(--ls-surface); color: var(--ls-faint); font-size: 10px; flex: none; white-space: nowrap; overflow: hidden; }
+.ls-foot-doc { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ls-foot-doc b { overflow: hidden; text-overflow: ellipsis; }
+.ls-side { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+.ls-brand b, .ls-brand span { white-space: nowrap; }
+.ls-head > * { flex: none; }
+.ls-spacer { flex: 1 1 auto; min-width: 0; }
+.ls-side::-webkit-scrollbar, .ls-toolbar::-webkit-scrollbar { width: 8px; height: 8px; }
+.ls-side::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.13); border-radius: 4px; }
+.ls-side::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.22); }
+.ls-side::-webkit-scrollbar-track { background: transparent; }
+.ls-root :focus-visible { outline: 2px solid var(--ls-accent); outline-offset: 1px; border-radius: 4px; }
 .ls-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ls-faint); }
 .ls-dot[data-on="1"] { background: #51d88a; }
 .ls-foot b { font-weight: 500; color: var(--ls-muted); font-variant-numeric: tabular-nums; }
@@ -185,41 +200,103 @@
 .ls-toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); background: #1b1e25; border: 1px solid var(--ls-line-strong); border-radius: 8px; padding: 8px 12px; font-size: 11px; color: var(--ls-text); box-shadow: 0 16px 40px rgba(0,0,0,0.5); z-index: 20; max-width: 72%; }
 .ls-toast[data-tone="err"] { border-color: rgba(255, 98, 89, 0.5); color: #ffb4af; }
 
-/* Right-sidebar layout: canvas on top, inspector as a bottom sheet. */
-@media (max-width: 980px) {
-  .ls-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .ls-side.ls-left { display: none; }
+/* Narrow panel: canvas on top, inspector as a draggable bottom sheet, layers
+   become a drawer. Breakpoints are container widths, because the sidebar can be
+   narrow while the window stays wide. */
+.ls-scrim { display: none; }
+/* .ls-tool is display:inline-flex, so the toggle needs the same specificity. */
+.ls-toolbar .ls-tool.ls-layers-toggle { display: none; }
+.ls-layers-toggle { display: none; }
+.ls-sheet-grip { display: none; }
+.ls-drawer-close { display: none; }
+.ls-layer-count { font-variant-numeric: tabular-nums; }
+.ls-side-head .ls-spacer { flex: 1; }
+
+@container ls (max-width: 860px) {
+  /* The sheet needs a real track: with an "auto" row a percentage max-height
+     resolves to none and the inspector swallows the canvas. */
+  .ls-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(120px, var(--ls-sheet-h, 46%)); }
   .ls-resizer { display: none; }
+  .ls-toolbar .ls-tool.ls-layers-toggle { display: inline-flex; }
+  .ls-sep.ls-layers-toggle { display: block; }
+  .ls-stage { min-height: 0; }
   .ls-side.ls-right {
-    display: flex;
     border-left: 0;
     border-top: 1px solid var(--ls-line);
-    max-height: 46%;
+    max-height: 100%;
+    box-shadow: 0 -14px 32px rgba(0, 0, 0, 0.34);
   }
-  .ls-side.ls-right .ls-inspector { padding-bottom: 16px; }
-  .ls-stage { min-height: 0; }
-}
-@media (max-width: 720px) {
-  .ls-side.ls-right { max-height: 52%; }
+  .ls-root[data-layers="closed"] .ls-side.ls-left { box-shadow: none; }
+  .ls-drawer-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 4px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ls-muted);
+    cursor: pointer;
+  }
+  .ls-drawer-close:hover { background: var(--ls-surface-2); color: var(--ls-text); }
+  .ls-drawer-close svg { width: 13px; height: 13px; }
+  .ls-sheet-grip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 16px;
+    flex: none;
+    cursor: row-resize;
+    touch-action: none;
+    border-bottom: 1px solid var(--ls-line);
+  }
+  .ls-sheet-grip span { width: 36px; height: 3px; border-radius: 3px; background: var(--ls-line-strong); transition: background 0.12s ease; }
+  .ls-sheet-grip:hover span, .ls-sheet-grip:active span { background: var(--ls-accent); }
+  .ls-side.ls-left {
+    position: absolute;
+    z-index: 12;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(76%, 280px);
+    transform: translateX(-101%);
+    transition: transform 0.16s ease;
+    border-right: 1px solid var(--ls-line-strong);
+    box-shadow: 18px 0 40px rgba(0, 0, 0, 0.46);
+  }
+  .ls-root[data-layers="open"] .ls-side.ls-left { transform: translateX(0); }
+  .ls-root[data-layers="open"] .ls-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    background: rgba(6, 7, 9, 0.56);
+  }
+  .ls-toolbar { overflow-x: auto; padding: 0 8px; }
+  .ls-toolbar::-webkit-scrollbar { height: 0; }
 }
 
-/* Narrow right-sidebar layout: the canvas keeps the room, chrome shrinks. */
-@media (max-width: 820px) {
-  .ls-head { gap: 6px; }
-  .ls-brand span, .ls-docname { display: none; }
-  .ls-head .ls-chip, .ls-toolbar .ls-chip { display: none; }
+@container ls (max-width: 620px) {
+  .ls-head { gap: 6px; padding: 0 8px; }
+  .ls-brand span, .ls-docname, .ls-head .ls-chip { display: none; }
   .ls-head .ls-btn { padding: 0 6px; font-size: 11px; }
   .ls-zoom b { min-width: 34px; }
-  .ls-toolbar { padding: 0 8px; overflow-x: auto; }
-  .ls-toolbar::-webkit-scrollbar { height: 0; }
-  .ls-stage-inner { padding: 28px 32px 40px; }
-  .ls-foot span:nth-child(4), .ls-foot span:nth-child(5) { display: none; }
+  .ls-toolbar .ls-chip { display: none; }
+  /* A sidebar cannot spare 48px of gutter for rulers that are unusable at 8%:
+     drop them and give the space back to the artboard. */
+  .ls-stage-inner { padding: 12px 16px 20px; }
+  .ls-paper { margin: 12px 0 0 12px; }
+  .ls-ruler, .ls-ruler-corner { display: none; }
+  .ls-foot-detail { display: none; }
 }
-@media (max-width: 560px) {
-  .ls-head .ls-brand b { display: none; }
+
+@container ls (max-width: 460px) {
+  .ls-zoom-preset { display: none; }
   .ls-head .ls-btn { height: 26px; padding: 0 5px; }
   .ls-zoom b { min-width: 30px; }
-  .ls-toolbar .ls-tool { width: 28px; height: 28px; }
+  .ls-toolbar .ls-tool { width: 30px; height: 30px; }
 }
 
 .ls-export { position: relative; }

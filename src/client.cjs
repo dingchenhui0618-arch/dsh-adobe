@@ -59,6 +59,8 @@ const ICONS = {
   undo: ['M9 14L4 9l5-5', 'M4 9h9a6 6 0 0 1 0 12H9'],
   redo: ['M15 14l5-5-5-5', 'M20 9h-9a6 6 0 0 0 0 12h4'],
   grid: ['M4 4h16v16H4z', 'M4 10h16', 'M4 15h16', 'M9 4v16', 'M15 4v16'],
+  layers: ['M12 3.5l8 4.4-8 4.4-8-4.4z', 'M4 12.6l8 4.4 8-4.4', 'M4 16.9l8 4.4 8-4.4'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
   guides: ['M4 4h16v16H4z', 'M4 8h16', 'M16 4v16'],
   download: ['M12 4v11', 'M7 11l5 5 5-5', 'M5 20h14'],
   eye: ['M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z', 'M12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z'],
@@ -823,6 +825,8 @@ function Studio() {
   const [leftWidth, setLeftWidth] = useState(function () { return panelWidth('dsh-adobe-left-w', 184, 120, 360) })
   const [rightWidth, setRightWidth] = useState(function () { return panelWidth('dsh-adobe-right-w', 248, 180, 420) })
   const [fonts, setFonts] = useState([])
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [sheetH, setSheetH] = useState(46)
   const leftWidthRef = useRef(leftWidth)
   const rightWidthRef = useRef(rightWidth)
   const rootRef = useRef(null)
@@ -837,6 +841,7 @@ function Studio() {
   const svgRef = useRef(null)
   const fileRef = useRef(null)
   const fittedRef = useRef(false)
+  const zoomAutoRef = useRef(true)
   const toastTimer = useRef(null)
   const creatingRef = useRef(null)
 
@@ -865,8 +870,11 @@ function Studio() {
     setToolState(t)
   }
 
-  function setZoom(z) {
-    const next = clamp(z, 0.05, 5)
+  // auto=true means "the fit calculation owns the zoom"; any manual zoom hands
+  // control back to the user so a resize will not fight them.
+  function setZoom(z, auto) {
+    const next = clamp(z, 0.02, 5)
+    if (!auto) zoomAutoRef.current = false
     zoomRef.current = next
     setZoomState(next)
   }
@@ -904,6 +912,25 @@ function Studio() {
     window.addEventListener('pointerup', up)
   }
 
+  // Dragging the grip on the inspector resizes the bottom sheet in the narrow
+  // layout; the value is a percentage of the body height so it survives resizes.
+  function startSheetResize(event) {
+    event.preventDefault()
+    const body = rootRef.current && rootRef.current.querySelector('.ls-body')
+    if (!body) return
+    const rect = body.getBoundingClientRect()
+    function move(e) {
+      const pct = ((rect.bottom - e.clientY) / rect.height) * 100
+      setSheetH(Math.round(Math.min(86, Math.max(18, pct))))
+    }
+    function up() {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
   function resetPanels() {
     leftWidthRef.current = 184
     rightWidthRef.current = 248
@@ -922,8 +949,12 @@ function Studio() {
     const board = model.activeBoard(d)
     const aw = board.width * PX_PER_MM
     const ah = board.height * PX_PER_MM
-    const z = Math.min((stage.clientWidth - 128) / aw, (stage.clientHeight - 128) / ah, 1.2)
-    setZoom(Math.max(0.08, z))
+    // A sidebar is narrow: keep enough breathing room without wasting it all on
+    // margins that were sized for a full-window canvas.
+    const padX = stage.clientWidth < 520 ? 88 : 128
+    const padY = stage.clientHeight < 420 ? 80 : 128
+    const z = Math.min((stage.clientWidth - padX) / aw, (stage.clientHeight - padY) / ah, 1.2)
+    setZoom(Math.max(0.02, z), true)
   }, [])
 
   function applyLocal(fn) {
@@ -996,6 +1027,21 @@ function Studio() {
     return function () { clearTimeout(timer) }
   }, [doc && doc.activeBoard, fit])
 
+  // The panel gets resized all the time (sidebar drag, sheet drag, window
+  // snap). Keep the artboard fitted until the user zooms by hand.
+  useEffect(function () {
+    const stage = stageRef.current
+    if (!doc || !stage || typeof ResizeObserver === 'undefined') return
+    let timer = null
+    const ro = new ResizeObserver(function () {
+      if (!zoomAutoRef.current) return
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(function () { fit() }, 90)
+    })
+    ro.observe(stage)
+    return function () { if (timer) clearTimeout(timer); ro.disconnect() }
+  }, [doc, fit])
+
   // Ctrl/⌘ + wheel zooms at the pointer; a plain wheel keeps scrolling.
   useEffect(function () {
     const stage = stageRef.current
@@ -1048,6 +1094,13 @@ function Studio() {
         dragRef.current = null
         setSnapLines([])
         setTool('select')
+        setLayersOpen(false)
+        if (sel.length) commandOnly([{ type: 'selection.set', ids: [] }])
+      } else if (!mod && !e.altKey && e.key.length === 1) {
+        // The tooltips advertise these letters, so they have to work.
+        const shortcut = { v: 'select', t: 'text', r: 'rect', o: 'ellipse', l: 'line' }[e.key.toLowerCase()]
+        if (shortcut) { e.preventDefault(); setTool(shortcut); return }
+        if (e.key.toLowerCase() === 'i' && fileRef.current) { e.preventDefault(); fileRef.current.click(); return }
       } else if (e.key.indexOf('Arrow') === 0 && sel.length) {
         e.preventDefault()
         const step = e.shiftKey ? 5 : e.altKey ? 0.1 : 0.5
@@ -1545,8 +1598,8 @@ function Studio() {
       h('button', { className: 'ls-btn ls-icon', onClick: function () { setZoom(zoom * 0.8) }, title: '缩小' }, h(Icon, { name: 'minus' })),
       h('b', null, Math.round(zoom * 100) + '%'),
       h('button', { className: 'ls-btn ls-icon', onClick: function () { setZoom(zoom * 1.25) }, title: '放大' }, h(Icon, { name: 'plus' })),
-      h('button', { className: 'ls-btn', onClick: fit, title: '适应窗口' }, '适应'),
-      h('button', { className: 'ls-btn', onClick: function () { setZoom(1) }, title: '100%' }, '100%')),
+      h('button', { className: 'ls-btn ls-zoom-preset', onClick: fit, title: '适应窗口' }, '适应'),
+      h('button', { className: 'ls-btn ls-zoom-preset', onClick: function () { setZoom(1) }, title: '100%' }, '100%')),
     h('div', { className: 'ls-export' },
       h('button', { className: 'ls-btn ls-primary', disabled: busy, onClick: function () { setMenuOpen(!menuOpen) } }, busy ? '导出中…' : '导出'),
       menuOpen ? h('div', { className: 'ls-menu' },
@@ -1561,6 +1614,13 @@ function Studio() {
         h('div', { className: 'ls-menu-note' }, 'AI 是 PDF 兼容文件，Illustrator 直接打开；文字保留为文字，不是原生 AI 图层。')) : null))
 
   const toolbar = h('div', { className: 'ls-toolbar' },
+    h('button', {
+      className: 'ls-tool ls-layers-toggle',
+      'data-on': layersOpen ? '1' : '0',
+      title: '图层（窄栏下用抽屉展示）',
+      onClick: function () { setLayersOpen(!layersOpen) },
+    }, h(Icon, { name: 'layers' })),
+    h('span', { className: 'ls-sep ls-layers-toggle' }),
     ['select', 'text', 'rect', 'ellipse', 'line', 'image'].map(function (name) {
       return h('button', {
         key: name,
@@ -1589,7 +1649,9 @@ function Studio() {
   const layerPanel = h('aside', { className: 'ls-side ls-left' },
     h('div', { className: 'ls-side-head' },
       h('span', null, '图层'),
-      h('span', null, String(elements.length))),
+      h('span', { className: 'ls-spacer' }),
+      h('span', { className: 'ls-layer-count' }, String(elements.length)),
+      h('button', { className: 'ls-drawer-close', title: '收起图层', onClick: function () { setLayersOpen(false) } }, h(Icon, { name: 'close' }))),
     h('div', { className: 'ls-layers' },
       layers.map(function (el) {
         return h('div', {
@@ -1619,7 +1681,7 @@ function Studio() {
       h('div', {
         className: 'ls-paper',
         ref: paperRef,
-        style: { width: aw * k, height: ah * k, marginLeft: 48, marginTop: 48, background: doc.background },
+        style: { width: aw * k, height: ah * k, background: doc.background },
       },
         h('svg', {
           ref: svgRef,
@@ -1761,9 +1823,12 @@ function Studio() {
     h('div', { className: 'ls-hint' }, '双击文字编辑；拖空白处画框；方向键微调 0.5mm（Shift 5mm）。')) : null
 
   const inspector = h('aside', { className: 'ls-side ls-right' },
+    h('div', { className: 'ls-sheet-grip', onPointerDown: startSheetResize, title: '拖动调整属性面板高度' }, h('span')),
     h('div', { className: 'ls-side-head' }, h('span', null, '属性'), h('span', null, single ? TYPE_LABEL[single.type] : selected.length ? selected.length + ' 项' : '版面')),
     h('div', { className: 'ls-inspector' },
-      docGroup,
+      // With something selected the board settings are noise: show the element
+      // first and bring the artboard back when the selection is cleared (Esc).
+      selected.length ? null : docGroup,
       geometryGroup,
       alignGroup,
       textGroup,
@@ -1774,10 +1839,10 @@ function Studio() {
   const footer = h('footer', { className: 'ls-foot' },
     h('span', { className: 'ls-dot', 'data-on': connected ? '1' : '0' }),
     h('span', null, connected ? '已连接' : '连接中…'),
-    h('span', null, 'revision ', h('b', null, String(doc.revision))),
-    h('span', null, doc.elements.length + ' 个元素'),
+    h('span', { className: 'ls-foot-detail' }, 'revision ', h('b', null, String(doc.revision))),
+    h('span', { className: 'ls-foot-detail' }, doc.elements.length + ' 个元素'),
     h('span', { className: 'ls-spacer' }),
-    h('span', null, '版面 ', h('b', null, doc.name)))
+    h('span', { className: 'ls-foot-doc', title: doc.name }, '版面 ', h('b', null, doc.name)))
 
   const boardStrip = h('div', { className: 'ls-boards' },
     doc.artboards.map(function (b, i) {
@@ -1791,11 +1856,17 @@ function Studio() {
     }),
     h('button', { className: 'ls-board-add', onClick: addBoard, title: '新建同尺寸画板' }, '+ 画板'))
 
-  return h('div', { className: 'ls-root', ref: rootRef, style: { '--ls-left-w': leftWidth + 'px', '--ls-right-w': rightWidth + 'px' } },
+  return h('div', {
+    className: 'ls-root',
+    ref: rootRef,
+    'data-layers': layersOpen ? 'open' : 'closed',
+    style: { '--ls-left-w': leftWidth + 'px', '--ls-right-w': rightWidth + 'px', '--ls-sheet-h': sheetH + '%' },
+  },
     head,
     toolbar,
     boardStrip,
     h('div', { className: 'ls-body' },
+      layersOpen ? h('div', { className: 'ls-scrim', onClick: function () { setLayersOpen(false) } }) : null,
       layerPanel,
       h('div', { className: 'ls-resizer', onPointerDown: function (e) { startPanelResize('left', e) }, onDoubleClick: resetPanels, title: '拖动调整左栏宽度，双击复位' }),
       stage,
