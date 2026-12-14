@@ -141,6 +141,15 @@ function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v))
 }
 
+function panelWidth(key, fallback, min, max) {
+  try {
+    const value = Number(window.localStorage.getItem(key))
+    return Number.isFinite(value) && value > 0 ? clamp(value, min, max) : fallback
+  } catch (error) {
+    return fallback
+  }
+}
+
 function post(path, body) {
   return fetch(BASE + path, {
     method: 'POST',
@@ -250,7 +259,9 @@ async function imageDataUrlForPdf(src, wmm, hmm, fit) {
   const res = await fetch(src)
   const blob = await res.blob()
   const bitmap = await createImageBitmap(blob)
-  const dpi = 300
+  // Large-format pages: cap the raster long edge so a 700 mm poster does
+  // not try to build a 35-megapixel canvas inside the 25 s render budget.
+  const dpi = Math.min(300, 2800 / (Math.max(wmm, hmm) / 25.4))
   const dw = Math.max(1, Math.round(wmm / 25.4 * dpi))
   const dh = Math.max(1, Math.round(hmm / 25.4 * dpi))
   const canvas = document.createElement('canvas')
@@ -672,6 +683,11 @@ function Studio() {
   const [busy, setBusy] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [marks, setMarks] = useState(true)
+  const [leftWidth, setLeftWidth] = useState(function () { return panelWidth('dsh-layout-left-w', 184, 120, 360) })
+  const [rightWidth, setRightWidth] = useState(function () { return panelWidth('dsh-layout-right-w', 248, 180, 420) })
+  const leftWidthRef = useRef(leftWidth)
+  const rightWidthRef = useRef(rightWidth)
+  const rootRef = useRef(null)
 
   const docRef = useRef(null)
   const toolRef = useRef('select')
@@ -706,6 +722,44 @@ function Studio() {
     setToast({ message: message, tone: tone || 'ok' })
     if (toastTimer.current) clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(function () { setToast(null) }, 4200)
+  }
+
+  function startPanelResize(side, event) {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const startX = event.clientX
+    const start = side === 'left' ? leftWidthRef.current : rightWidthRef.current
+    const move = function (ev) {
+      const dx = ev.clientX - startX
+      const rootW = rootRef.current ? rootRef.current.clientWidth : 1200
+      const other = side === 'left' ? rightWidthRef.current : leftWidthRef.current
+      const min = side === 'left' ? 120 : 180
+      const max = side === 'left' ? Math.min(360, rootW - other - 240) : Math.min(420, rootW - other - 240)
+      const next = clamp(side === 'left' ? start + dx : start - dx, min, Math.max(min, max))
+      if (side === 'left') { leftWidthRef.current = next; setLeftWidth(next) } else { rightWidthRef.current = next; setRightWidth(next) }
+      try { window.localStorage.setItem(side === 'left' ? 'dsh-layout-left-w' : 'dsh-layout-right-w', String(Math.round(next))) } catch (error) { /* private mode */ }
+    }
+    const up = function () {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  function resetPanels() {
+    leftWidthRef.current = 184
+    rightWidthRef.current = 248
+    setLeftWidth(184)
+    setRightWidth(248)
+    try {
+      window.localStorage.setItem('dsh-layout-left-w', '184')
+      window.localStorage.setItem('dsh-layout-right-w', '248')
+    } catch (error) { /* private mode */ }
   }
 
   const fit = useCallback(function () {
@@ -1554,11 +1608,16 @@ function Studio() {
     }),
     h('button', { className: 'ls-board-add', onClick: addBoard, title: '新建同尺寸画板' }, '+ 画板'))
 
-  return h('div', { className: 'ls-root' },
+  return h('div', { className: 'ls-root', ref: rootRef, style: { '--ls-left-w': leftWidth + 'px', '--ls-right-w': rightWidth + 'px' } },
     head,
     toolbar,
     boardStrip,
-    h('div', { className: 'ls-body' }, layerPanel, stage, inspector),
+    h('div', { className: 'ls-body' },
+      layerPanel,
+      h('div', { className: 'ls-resizer', onPointerDown: function (e) { startPanelResize('left', e) }, onDoubleClick: resetPanels, title: '拖动调整左栏宽度，双击复位' }),
+      stage,
+      h('div', { className: 'ls-resizer', onPointerDown: function (e) { startPanelResize('right', e) }, onDoubleClick: resetPanels, title: '拖动调整右栏宽度，双击复位' }),
+      inspector),
     footer,
     toast ? h('div', { className: 'ls-toast', 'data-tone': toast.tone }, toast.message) : null)
 }
