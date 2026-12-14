@@ -13,16 +13,40 @@ const useCallback = React.useCallback
 const BASE = '/dsh-layout-studio'
 const PX_PER_MM = 96 / 25.4
 const MM_PER_PT = 25.4 / 72
-const FONTS = [
-  'Alibaba PuHuiTi',
-  'Noto Sans SC',
-  'Noto Serif SC',
-  'Source Han Sans SC',
-  'Microsoft YaHei',
-  'SimHei',
-  'SimSun',
-  'serif',
-]
+// Fallback only: the real list (groups, licences, installed flags) comes from
+// the host's /fonts route.
+const FONTS = ['Alibaba PuHuiTi', 'Noto Sans SC', 'Noto Serif SC', 'SimHei', 'SimSun', 'Microsoft YaHei']
+
+let fontCatalogPromise = null
+function loadFontCatalog() {
+  if (!fontCatalogPromise) {
+    fontCatalogPromise = fetch(BASE + '/fonts')
+      .then(function (res) { return res.ok ? res.json() : null })
+      .then(function (data) { return data && data.ok && Array.isArray(data.fonts) ? data.fonts : [] })
+      .catch(function () { return [] })
+  }
+  return fontCatalogPromise
+}
+
+// The canvas must draw with the same file the PDF exporter embeds; otherwise the
+// preview shows whatever Windows happens to have under a similar family name.
+const faceStyles = new Set()
+function ensureFontFace(font) {
+  if (!font || !font.installed) return null
+  const id = 'ls-face-' + font.id
+  if (!faceStyles.has(id) && !document.getElementById(id)) {
+    const weights = font.weights && font.weights.length ? font.weights : [400]
+    const style = document.createElement('style')
+    style.id = id
+    style.textContent = weights.map(function (weight) {
+      return '@font-face{font-family:"' + font.family + '";font-style:normal;font-weight:' + weight + ';font-display:swap;' +
+        'src:url("' + BASE + '/font?family=' + encodeURIComponent(font.family) + '&weight=' + weight + '") format("truetype")}'
+    }).join('\n')
+    document.head.appendChild(style)
+    faceStyles.add(id)
+  }
+  return document.fonts ? document.fonts.load('16px "' + font.family + '"') : null
+}
 const TYPE_LABEL = { text: '文本', rect: '矩形', ellipse: '椭圆', line: '直线', image: '图片' }
 
 const ICONS = {
@@ -233,7 +257,9 @@ function fontBytes(family, weight) {
   const url = BASE + '/font?family=' + encodeURIComponent(family || 'Alibaba PuHuiTi') + '&weight=' + encodeURIComponent(String(weight || 400))
   const promise = fetch(url).then(function (res) {
     if (!res.ok) throw new Error('本机没有可嵌入的字体：' + (family || 'Alibaba PuHuiTi'))
-    return res.arrayBuffer()
+    // CJK faces come back with x-font-subset: 0 — pdf-lib must embed them whole.
+    const subset = res.headers.get('x-font-subset') !== '0'
+    return res.arrayBuffer().then(function (buf) { return { buf: buf, subset: subset } })
   })
   pdfFontCache.set(key, promise)
   return promise
@@ -243,13 +269,13 @@ async function pdfFontFor(pdf, cache, family, weight) {
   const key = String(family || '') + '|' + String(weight || 400)
   if (cache.has(key)) return cache.get(key)
   const promise = (async function () {
-    let buf
+    let file
     try {
-      buf = await fontBytes(family, weight)
+      file = await fontBytes(family, weight)
     } catch (error) {
-      buf = await fontBytes('Alibaba PuHuiTi', 400)
+      file = await fontBytes('Alibaba PuHuiTi', 400)
     }
-    return pdf.embedFont(new Uint8Array(buf), { subset: true })
+    return pdf.embedFont(new Uint8Array(file.buf), { subset: file.subset })
   })()
   cache.set(key, promise)
   return promise
@@ -686,6 +712,97 @@ function NumField(props) {
     }))
 }
 
+function FontPicker(props) {
+  const fonts = props.fonts || []
+  const value = props.value
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [, setFaceTick] = useState(0)
+  const wrapRef = useRef(null)
+
+  useEffect(function () {
+    if (!open) return
+    function onDown(event) {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) setOpen(false)
+    }
+    function onKey(event) { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return function () {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const usable = fonts.filter(function (f) { return f.installed })
+  const source = usable.length ? usable : FONTS.map(function (family) { return { id: family, family: family, label: family, group: '系统字体' } })
+  const current = fonts.find(function (f) { return f.family === value })
+  const q = query.trim().toLowerCase()
+  const rows = source.filter(function (f) {
+    if (!q) return true
+    return (f.family + ' ' + (f.label || '') + ' ' + (f.group || '') + ' ' + (f.note || '')).toLowerCase().indexOf(q) >= 0
+  })
+  const groups = []
+  for (const row of rows) if (groups.indexOf(row.group) < 0) groups.push(row.group)
+
+  function preview(font) {
+    if (!font || !font.installed) return
+    const promise = ensureFontFace(font)
+    if (promise && promise.then) promise.then(function () { setFaceTick(function (n) { return n + 1 }) }).catch(function () {})
+  }
+
+  const list = []
+  for (const group of groups) {
+    list.push(h('div', { key: 'g-' + group, className: 'ls-fontgroup' }, group))
+    for (const font of rows) {
+      if (font.group !== group) continue
+      const latin = String(font.group || '').indexOf('英文') >= 0 || font.family === 'Bebas Neue' || font.family === 'IBM Plex Mono'
+      list.push(h('button', {
+        key: font.id || font.family,
+        type: 'button',
+        className: 'ls-fontrow',
+        'data-on': font.family === value ? '1' : '0',
+        style: font.installed ? { fontFamily: '"' + font.family + '", sans-serif' } : null,
+        onMouseEnter: function () { preview(font) },
+        onFocus: function () { preview(font) },
+        onClick: function () {
+          props.onPick(font.family)
+          setOpen(false)
+          setQuery('')
+        },
+      },
+        h('span', { className: 'ls-fontrow-name' }, font.label || font.family),
+        h('span', { className: 'ls-fontrow-sample' }, latin ? 'Gateway 01' : '一个入口 Aa'),
+        font.license ? h('span', { className: 'ls-fontrow-lic' }, font.license) : null))
+    }
+  }
+
+  return h('div', { className: 'ls-fontwrap', ref: wrapRef },
+    h('button', {
+      type: 'button',
+      className: 'ls-fontbtn',
+      title: current ? current.family + (current.license ? ' · ' + current.license : '') : value,
+      onClick: function () { setOpen(!open); preview(current) },
+    },
+      h('span', {
+        className: 'ls-fontbtn-name',
+        style: current && current.installed ? { fontFamily: '"' + current.family + '", sans-serif' } : null,
+      }, current ? current.label || current.family : value),
+      h('span', { className: 'ls-fontbtn-meta' }, current ? current.family : ''),
+      h(Icon, { name: 'down' })),
+    open ? h('div', { className: 'ls-fontpop' },
+      h('input', {
+        className: 'ls-fontsearch',
+        placeholder: '搜索字体名 / 分类',
+        value: query,
+        autoFocus: true,
+        onChange: function (e) { setQuery(e.target.value) },
+      }),
+      h('div', { className: 'ls-fontlist' }, list),
+      h('div', { className: 'ls-foothint' }, '本机开源字体库 · 行尾为许可，商用请自行确认'))
+      : null)
+}
+
 function Studio() {
   const [doc, setDocState] = useState(null)
   const [tool, setToolState] = useState('select')
@@ -705,6 +822,7 @@ function Studio() {
   const [marks, setMarks] = useState(true)
   const [leftWidth, setLeftWidth] = useState(function () { return panelWidth('dsh-layout-left-w', 184, 120, 360) })
   const [rightWidth, setRightWidth] = useState(function () { return panelWidth('dsh-layout-right-w', 248, 180, 420) })
+  const [fonts, setFonts] = useState([])
   const leftWidthRef = useRef(leftWidth)
   const rightWidthRef = useRef(rightWidth)
   const rootRef = useRef(null)
@@ -721,6 +839,21 @@ function Studio() {
   const fittedRef = useRef(false)
   const toastTimer = useRef(null)
   const creatingRef = useRef(null)
+
+  useEffect(function () {
+    let alive = true
+    loadFontCatalog().then(function (list) { if (alive) setFonts(list) })
+    return function () { alive = false }
+  }, [])
+
+  // Load the webfont for every family the document actually draws with, so the
+  // canvas shows the same face the exporter will embed.
+  useEffect(function () {
+    if (!fonts.length || !doc) return
+    const used = {}
+    for (const el of doc.elements) if (el.type === 'text' && el.fontFamily) used[el.fontFamily] = true
+    for (const font of fonts) if (used[font.family]) ensureFontFace(font)
+  }, [doc, fonts])
 
   function setDoc(next) {
     docRef.current = next
@@ -1581,8 +1714,13 @@ function Studio() {
 
   const textGroup = single && single.type === 'text' ? h('div', { className: 'ls-group' },
     h('div', { className: 'ls-group-title' }, '文字'),
-    h('select', { className: 'ls-select', value: single.fontFamily, onChange: function (e) { commit([{ type: 'element.update', id: single.id, patch: { fontFamily: e.target.value } }]) } },
-      FONTS.map(function (f) { return h('option', { key: f, value: f }, f) })),
+    h(FontPicker, {
+      fonts: fonts,
+      value: single.fontFamily,
+      onPick: function (family) {
+        commit([{ type: 'element.update', id: single.id, patch: { fontFamily: family } }])
+      },
+    }),
     h('div', { className: 'ls-grid2' },
       h(NumField, { label: '字号pt', value: round(single.fontSize, 1), step: 0.5, onChange: function (v) { editEl({ fontSize: v }) }, onCommit: function () { commitEl(['fontSize']) } }),
       h(NumField, { label: '行高', value: round(single.lineHeight, 2), step: 0.05, onChange: function (v) { editEl({ lineHeight: v }) }, onCommit: function () { commitEl(['lineHeight']) } }),

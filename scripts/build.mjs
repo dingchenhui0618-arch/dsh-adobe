@@ -15,6 +15,7 @@ await rm(out, { recursive: true, force: true })
 await mkdir(out, { recursive: true })
 await copyFile(join(root, 'src', 'host.js'), join(out, 'index.js'))
 await copyFile(join(root, 'src', 'model.cjs'), join(out, 'model.cjs'))
+await copyFile(join(root, 'src', 'font-catalog.cjs'), join(out, 'font-catalog.cjs'))
 
 function inline(source, spec, replacement, label) {
   const needle = "require('" + spec + "')"

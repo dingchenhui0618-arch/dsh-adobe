@@ -20,7 +20,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
-    "preview": "node scripts/preview.mjs"
+    "preview": "node scripts/preview.mjs",
+    "fonts": "node scripts/fetch-fonts.mjs"
   },
   "engines": {
     "dsh": ">=0.2.1-rc.2 <0.3.0"

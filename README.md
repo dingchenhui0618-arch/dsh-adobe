@@ -2,7 +2,7 @@
 
 离线、矢量优先的版面编辑器，装在 DeepSeek Harness 里：画板按毫米、文字按 pt、标尺/版心/出血/吸附齐全，图层可拖可改。**人和 agent 改的是同一份文档**——你拖一下，AI 读到的是坐标；AI 改一笔，你立刻在画布上看到。
 
-> 状态：已装进 desktop profile 的右栏。侧边栏分栏可拖动（左：图层 / 中：画布 / 右：属性）、Ctrl/⌘ + 滚轮按指针缩放、700×1000mm 大画板 PDF/AI 秒级导出。
+> 状态：已装进 desktop profile 的右栏。侧边栏分栏可拖动（左：图层 / 中：画布 / 右：属性）、Ctrl/⌘ + 滚轮按指针缩放、700×1000mm 大画板 PDF/AI 秒级导出、12 款开源字体按分类挑。
 
 ![选中文字：位置、字号、行高、字重、字距都能改](docs/preview-selected.png)
 
@@ -16,12 +16,15 @@
 
 ![同一份文档导出的 PDF：CMYK 预览、出血框与裁切线、文字是嵌入子集的真文字](docs/poster-final-render.png)
 
+![字体选择器：按中文黑体 / 宋体 / 楷体 / 标题 / 手写、英文无衬线 / 等宽 / 标题分组，每行用它自己的字形预览，行尾标许可](docs/preview-font-picker-hover.png)
+
 ## 现在能做什么
 
 - **多画板**：一个文档里多个画板，标签切换、各自尺寸/出血/边距；复制画板（连同元素）、删除、当前画板高亮；PDF/AI 每个画板一页。
 - **画板**：mm 为单位，自定义宽高 / 出血 / 版心边距；300dpi；版心与出血虚线、中心线可开关。
 - **元素**：文本、矩形、椭圆、直线、图片；拖动、八向缩放、旋转、透明度、层级上下移、复制、删除。
 - **文字**：字体、字号（pt）、字重、行高、字距（em）、颜色、左/中/右对齐；双击就地编辑；中文按字断行、英文按词断行。
+- **字体**：12 款开源字体（思源黑体 / 思源宋体 / 霞鹜新晰黑 / 霞鹜文楷 / 得意黑 / 站酷快乐体 / 站酷庆科黄油体 / 马善政毛笔楷书 / Inter / Space Grotesk / IBM Plex Mono / Bebas Neue）按分类挑、带许可、每行用自己的字形预览；画布用的是导出时嵌入的同一个字体文件，所见即所得。
 - **对齐**：左/水平居中/右/上/垂直居中/下，多选时按选区、单选时按画板；拖动有边/中心吸附，吸附线实时显示。
 - **视图**：适应窗口、100%、缩放（5%–500%）、上下左右标尺、图层列表（显示/隐藏）、属性面板。
 - **导出**：PNG（按画板 dpi 光栅化，A4 300dpi = 2480×3508）、SVG（矢量）、PDF（RGB / CMYK 近似）、**AI（PDF 兼容 .ai，Illustrator 可直接打开）**；PDF/AI 带出血框、裁切线、TrimBox/BleedBox，文字是嵌入子集的真文字。
@@ -38,14 +41,16 @@
 | layout_edit | 批量命令：artboard.add / update / remove / activate、element.add / update / remove / reorder、elements.align、selection.set、doc.update、history.undo/redo；整批全成或全不改 |
 | layout_export | 导出 png / svg（当前画板）或 pdf / ai（全部画板逐页）到本地，返回绝对路径；可传 cmyk、marks；不要求打开「排版」标签页 |
 | layout_reveal | 请求打开「排版」面板 |
+| layout_fonts | 列出可用的字体族名、分类、许可、是否已安装，以及当前版面在用的字体 |
 
 ## 架构
 
     DSH 宿主插件（lib/index.js）
     ├─ 文档模型（src/model.cjs，CJS，宿主与客户端共用）
     ├─ 唯一文档 + revision + undo 栈 + 自动落盘（~/.dsh/layout-studio/doc.json）
-    ├─ /dsh-layout-studio/state | events(SSE) | command | asset | save | upload
-    └─ agent 工具：layout_doc / layout_edit / layout_export / layout_reveal
+    ├─ /dsh-layout-studio/state | events(SSE) | command | asset | save | upload | fonts | font
+    ├─ 字体解析：文档里的族名 → ~/.dsh/layout-studio/fonts 的文件，找不到再回退 Windows 字体
+    └─ agent 工具：layout_doc / layout_edit / layout_export / layout_reveal / layout_fonts
 
     面板（lib/client.js，React + SVG）
     ├─ SVG 画板（mm viewBox），文字/形状/图片同一套渲染
@@ -62,8 +67,9 @@
 
 ## 本地跑
 
-    node scripts/build.mjs     # 生成 lib/index.js、lib/model.cjs、lib/client.js（vendor 已随仓库提供）
-    node scripts/preview.mjs   # 独立预览（真实宿主路由 + 真实客户端），默认 3123 端口
+    node scripts/build.mjs        # 生成 lib/index.js、lib/model.cjs、lib/client.js（vendor 已随仓库提供）
+    node scripts/fetch-fonts.mjs  # 下载开源字体到 ~/.dsh/layout-studio/fonts（约 100 MB，只需跑一次）
+    node scripts/preview.mjs      # 独立预览（真实宿主路由 + 真实客户端），默认 3123 端口
     node --test test/*.test.mjs
 
 预览使用 .dev/ 作为数据目录，不碰 ~/.dsh。截图脚本：scripts/shot.py、scripts/interact.py（需要带 Playwright 的 Python）。
@@ -73,6 +79,31 @@
 - 画布上方「置入」按钮或图片工具：选 `.ai` / `.pdf`，浏览器里用 pdf.js 3.11.174 渲染第一页（worker 从 Blob URL 跑，不联网），按页面物理尺寸缩放进当前画板。
 - 只支持 **PDF 兼容**的 .ai（Illustrator 另存时勾选 Create PDF Compatible File）；旧 EPS 版会报错。只取第一页；导入的是参考图，不是可编辑图层。
 - 原生可编辑 .ai 导入不做承诺：AI 私有图层/文字只有 Illustrator 认，PDF 兼容层只能还原一部分，复杂稿会丢效果、字体、画板结构。
+
+## 字体库
+
+字体二进制不进仓库，按需下载到 `~/.dsh/layout-studio/fonts`：
+
+    node scripts/fetch-fonts.mjs            # 全部
+    node scripts/fetch-fonts.mjs --only=inter
+
+| 分类 | 字体 | 许可 | 来源 |
+| --- | --- | --- | --- |
+| 中文 · 黑体 | 思源黑体 Noto Sans SC（400/700） | OFL-1.1 | notofonts/noto-cjk |
+| 中文 · 黑体 | 霞鹜新晰黑 LXGW Neo XiHei | OFL-1.1 | lxgw/LxgwNeoXiHei |
+| 中文 · 宋体 | 思源宋体 Noto Serif SC（400/700） | OFL-1.1 | notofonts/noto-cjk |
+| 中文 · 楷体 | 霞鹜文楷 LXGW WenKai | OFL-1.1 | lxgw/LxgwWenKai |
+| 中文 · 标题 | 得意黑 Smiley Sans | OFL-1.1 | atelier-anchor/smiley-sans |
+| 中文 · 标题 | 站酷快乐体 / 站酷庆科黄油体 | OFL-1.1 | google/fonts |
+| 中文 · 手写 | 马善政毛笔楷书 | OFL-1.1 | google/fonts |
+| 英文 | Inter（400/600）、Space Grotesk（400/500）、IBM Plex Mono（400/600）、Bebas Neue | OFL-1.1 | google/fonts、rsms/inter |
+
+全部 OFL-1.1，可商用、可修改、可再分发；对外发行字体文件时要附 OFL 文本。系统字体（阿里巴巴普惠体 / 中易黑体 / 中易宋体 / 微软雅黑）继续可用，用来看老文档。
+
+两个实现上的坑，都是实测踩出来的：
+
+- **可变字体先实例化**。`NotoSansSC[wght].ttf` 这类 VF 直接喂给 pdf-lib 只会得到默认实例（渲染出来是 Thin），所以 `fetch-fonts.mjs` 用 fontTools `varLib.instancer` 按 400/700 生成静态 TTF 再入库。
+- **中文字体整份嵌入，不做子集**。这个 pdf-lib + fontkit 组合给 CJK 做子集时会丢字（同一句话只画出两三个字，而且各家字体丢的字还不一样）；关掉子集后全部正常。代价是 PDF 变大约 2 MB（得意黑）到 15 MB（思源宋体），换来的是印出来不会缺字。英文字体照常子集。
 
 ## 安装
 
@@ -86,7 +117,8 @@
 
 ## PDF / AI / 印刷
 
-- PDF 用 pdf-lib + fontkit 在浏览器里生成；中文用本机 TTF（Alibaba PuHuiTi / 思源 / 黑体 / 宋体），字体按用到的字做子集嵌入。
+- PDF 用 pdf-lib + fontkit 在浏览器里生成；字体取自字体库（`/font` 路由按族名 + 字重解析文件）。中文字体整份嵌入（子集会丢字，见「字体库」），英文字体按用到的字做子集。
+- 图片按**源图分辨率**嵌入、不放大：700 mm 宽的海报只用源图的 1536 px，而不是伪造 2800 px；不透明图走 JPEG 直嵌，带 alpha 的 logo 才保持 PNG。
 - CMYK 是**近似转换**（无 ICC、无专色、无叠印设置）；纯黑走 100K，彩色按 1-max(r,g,b) 算。要真正的印刷级 CMYK 需要下一步接 ICC（lcms）与输出意图。
 - 图片在 PDF 里保持 RGB（PNG/JPEG），CMYK 模式只转换矢量填充/文字；印刷厂若要全 CMYK 图，需后续做像素级转换。
 - 裁切线是四角 4mm 短线；页面 MediaBox 含出血 + 5mm 标记区，TrimBox/BleedBox 已写入。

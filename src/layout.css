@@ -264,3 +264,90 @@
   background: transparent; color: var(--ls-muted); cursor: pointer; white-space: nowrap; font-size: 11px;
 }
 .ls-board-add:hover { color: var(--ls-text); border-color: var(--ls-accent); }
+
+/* font picker — the list is the font library, and each row previews itself */
+.ls-fontwrap { position: relative; }
+.ls-fontbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--ls-line);
+  border-radius: var(--ls-r);
+  background: var(--ls-bg);
+  cursor: pointer;
+  text-align: left;
+}
+.ls-fontbtn:hover { border-color: var(--ls-line-strong); }
+.ls-fontbtn svg { flex: none; color: var(--ls-faint); }
+.ls-fontbtn-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-fontbtn-meta {
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--ls-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 92px;
+}
+.ls-fontpop {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--ls-line-strong);
+  border-radius: 8px;
+  background: var(--ls-surface-2);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+.ls-fontsearch {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--ls-line);
+  border-radius: var(--ls-r);
+  background: var(--ls-bg);
+  outline: none;
+  font-size: 11px;
+}
+.ls-fontsearch:focus { border-color: var(--ls-accent); }
+.ls-fontlist { max-height: 268px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
+.ls-fontgroup {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--ls-faint);
+  padding: 8px 6px 2px;
+}
+.ls-fontrow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.ls-fontrow:hover { background: rgba(255, 255, 255, 0.05); }
+.ls-fontrow[data-on="1"] { background: var(--ls-accent-soft); box-shadow: inset 0 0 0 1px rgba(124, 156, 255, 0.4); }
+.ls-fontrow-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-fontrow-sample {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ls-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+.ls-fontrow-lic { font-size: 9px; color: var(--ls-faint); white-space: nowrap; }
+.ls-foothint { font-size: 9px; color: var(--ls-faint); padding: 0 6px 2px; }
+
