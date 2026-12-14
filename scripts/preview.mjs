@@ -10,7 +10,7 @@ import { promises as fsp, existsSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const devHome = path.join(root, '.dev')
+const devHome = process.env.DSH_LAYOUT_STUDIO_HOME || path.join(root, '.dev')
 process.env.DSH_LAYOUT_STUDIO_HOME = devHome
 if (!existsSync(devHome)) mkdirSync(devHome, { recursive: true })
 const docFile = path.join(devHome, 'doc.json')

@@ -2,7 +2,7 @@
 
 离线、矢量优先的版面编辑器，装在 DeepSeek Harness 里：画板按毫米、文字按 pt、标尺/版心/出血/吸附齐全，图层可拖可改。**人和 agent 改的是同一份文档**——你拖一下，AI 读到的是坐标；AI 改一笔，你立刻在画布上看到。
 
-> 状态：P1 跑通（多画板、PDF/AI 导出、离线 .ai/.pdf 置入、无头导出）。还没装进 DSH profile；右栏模式没在真实 DSH 里验。
+> 状态：已装进 desktop profile 的右栏。侧边栏分栏可拖动（左：图层 / 中：画布 / 右：属性）、Ctrl/⌘ + 滚轮按指针缩放、700×1000mm 大画板 PDF/AI 秒级导出。
 
 ![选中文字：位置、字号、行高、字重、字距都能改](docs/preview-selected.png)
 
@@ -11,6 +11,10 @@
 ![右栏窄宽度：画布占满，聊天和画布同屏](docs/preview-side.png)
 
 ![多画板 + 把导出的 .ai 再置入当参考图](docs/preview-boards.png)
+
+![右栏里的 700×1000mm 海报：左栏图层、中间画布、右栏属性，两侧分栏都能拖](docs/preview-poster-sidebar.png)
+
+![同一份文档导出的 PDF：CMYK 预览、出血框与裁切线、文字是嵌入子集的真文字](docs/poster-final-render.png)
 
 ## 现在能做什么
 

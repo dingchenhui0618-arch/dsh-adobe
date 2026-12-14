@@ -1,0 +1,25 @@
+from playwright.sync_api import sync_playwright
+import sys, json
+sys.stdout.reconfigure(encoding='utf-8')
+errors=[]
+with sync_playwright() as p:
+    b=p.chromium.launch()
+    page=b.new_page(viewport={"width":1014,"height":982})
+    page.on("console", lambda m: errors.append([m.type,m.text]) if m.type=='error' else None)
+    page.on("pageerror", lambda e: errors.append(['pageerror',str(e)]))
+    page.goto('http://127.0.0.1:3123/', wait_until='networkidle')
+    page.wait_for_timeout(1000)
+    z0 = page.locator('.ls-zoom b').inner_text()
+    paper = page.locator('.ls-paper').bounding_box()
+    page.mouse.move(paper['x']+paper['width']/2, paper['y']+paper['height']/2)
+    page.keyboard.down('Control')
+    page.mouse.wheel(0, -240)
+    page.keyboard.up('Control')
+    page.wait_for_timeout(400)
+    z1 = page.locator('.ls-zoom b').inner_text()
+    page.keyboard.down('Control'); page.mouse.wheel(0, 240); page.keyboard.up('Control')
+    page.wait_for_timeout(300)
+    z2 = page.locator('.ls-zoom b').inner_text()
+    print('zoom', z0, '->', z1, '->', z2)
+    print('errors', json.dumps(errors, ensure_ascii=False)[:1000])
+    b.close()
