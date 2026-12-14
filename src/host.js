@@ -1,4 +1,4 @@
-// Host half of dsh-layout-studio.
+// Host half of dsh-adobe.
 //
 // Owns the one document, serves its bytes to the panel, and exposes the same
 // command bus as agent tools. The browser never invents state: it renders the
@@ -15,9 +15,11 @@ import crypto from 'node:crypto'
 const require = createRequire(import.meta.url)
 const model = require('./model.cjs')
 
-const PREFIX = '/dsh-layout-studio'
+const PREFIX = '/dsh-adobe'
 const MAX_BODY = 96 * 1024 * 1024
-const HOME = process.env.DSH_LAYOUT_STUDIO_HOME || path.join(os.homedir(), '.dsh', 'layout-studio')
+const HOME = process.env.DSH_ADOBE_HOME
+  || process.env.DSH_LAYOUT_STUDIO_HOME
+  || path.join(os.homedir(), '.dsh', 'adobe')
 const DOC_FILE = path.join(HOME, 'doc.json')
 const ASSET_DIR = path.join(HOME, 'assets')
 const EXPORT_DIR = path.join(HOME, 'exports')
@@ -112,7 +114,15 @@ function loadDoc() {
   ensureDirs()
   try {
     const raw = readFileSync(DOC_FILE, 'utf8')
-    return model.createDoc(JSON.parse(raw))
+    const doc = model.createDoc(JSON.parse(raw))
+    // Documents written under the old name keep pointing at the old asset
+    // prefix; rewrite on load so the pictures still resolve.
+    for (const el of doc.elements) {
+      if (typeof el.src === 'string' && el.src.indexOf('/dsh-layout-studio/') === 0) {
+        el.src = PREFIX + el.src.slice('/dsh-layout-studio'.length)
+      }
+    }
+    return doc
   } catch (error) {
     return null
   }
@@ -158,7 +168,7 @@ function safeName(name, fallback) {
   return (base || fallback).slice(0, 80)
 }
 
-export const name = 'dsh-layout-studio'
+export const name = 'dsh-adobe'
 export const inject = ['webServer', 'tools']
 
 export function apply(ctx, config) {
@@ -382,7 +392,7 @@ export function apply(ctx, config) {
       },
     })
     return function () { if (typeof dispose === 'function') dispose() }
-  }, 'dsh-layout-studio: routes')
+  }, 'dsh-adobe: routes')
 
   function toolResult(text, extra) {
     return Object.assign({ text: text }, extra || {})
@@ -541,9 +551,9 @@ export function apply(ctx, config) {
         try { if (typeof dispose === 'function') dispose() } catch (error) { /* already gone */ }
       }
     }
-  }, 'dsh-layout-studio: tools')
+  }, 'dsh-adobe: tools')
 
   ctx.effect(function () {
     return function () { persistNow() }
-  }, 'dsh-layout-studio: flush')
+  }, 'dsh-adobe: flush')
 }

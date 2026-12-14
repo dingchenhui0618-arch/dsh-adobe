@@ -3,7 +3,7 @@ import json, time, urllib.request
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://127.0.0.1:3131'
-OUT = r'D:\Projects\dsh-layout-studio\docs\preview-poster-sidebar.png'
+OUT = r'D:\Projects\dsh-adobe\docs\preview-poster-sidebar.png'
 
 def post(path, payload, timeout=180):
     body = json.dumps(payload).encode()

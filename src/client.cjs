@@ -10,7 +10,7 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 const useCallback = React.useCallback
 
-const BASE = '/dsh-layout-studio'
+const BASE = '/dsh-adobe'
 const PX_PER_MM = 96 / 25.4
 const MM_PER_PT = 25.4 / 72
 // Fallback only: the real list (groups, licences, installed flags) comes from
@@ -477,9 +477,9 @@ async function buildPdf(d, options) {
   const pdf = await PDFLib.PDFDocument.create()
   pdf.registerFontkit(fontkit)
   pdf.setTitle(d.name || 'layout')
-  pdf.setAuthor('dsh-layout-studio')
-  pdf.setCreator('dsh-layout-studio')
-  pdf.setProducer('dsh-layout-studio · PDF-compatible AI export')
+  pdf.setAuthor('dsh-adobe')
+  pdf.setCreator('dsh-adobe')
+  pdf.setProducer('dsh-adobe · PDF-compatible AI export')
 
   const fontCache = new Map()
   const textEls = d.elements.filter(function (el) { return el.type === 'text' && !el.hidden && el.text })
@@ -820,8 +820,8 @@ function Studio() {
   const [busy, setBusy] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [marks, setMarks] = useState(true)
-  const [leftWidth, setLeftWidth] = useState(function () { return panelWidth('dsh-layout-left-w', 184, 120, 360) })
-  const [rightWidth, setRightWidth] = useState(function () { return panelWidth('dsh-layout-right-w', 248, 180, 420) })
+  const [leftWidth, setLeftWidth] = useState(function () { return panelWidth('dsh-adobe-left-w', 184, 120, 360) })
+  const [rightWidth, setRightWidth] = useState(function () { return panelWidth('dsh-adobe-right-w', 248, 180, 420) })
   const [fonts, setFonts] = useState([])
   const leftWidthRef = useRef(leftWidth)
   const rightWidthRef = useRef(rightWidth)
@@ -890,7 +890,7 @@ function Studio() {
       const max = side === 'left' ? Math.min(360, rootW - other - 240) : Math.min(420, rootW - other - 240)
       const next = clamp(side === 'left' ? start + dx : start - dx, min, Math.max(min, max))
       if (side === 'left') { leftWidthRef.current = next; setLeftWidth(next) } else { rightWidthRef.current = next; setRightWidth(next) }
-      try { window.localStorage.setItem(side === 'left' ? 'dsh-layout-left-w' : 'dsh-layout-right-w', String(Math.round(next))) } catch (error) { /* private mode */ }
+      try { window.localStorage.setItem(side === 'left' ? 'dsh-adobe-left-w' : 'dsh-adobe-right-w', String(Math.round(next))) } catch (error) { /* private mode */ }
     }
     const up = function () {
       window.removeEventListener('pointermove', move)
@@ -910,8 +910,8 @@ function Studio() {
     setLeftWidth(184)
     setRightWidth(248)
     try {
-      window.localStorage.setItem('dsh-layout-left-w', '184')
-      window.localStorage.setItem('dsh-layout-right-w', '248')
+      window.localStorage.setItem('dsh-adobe-left-w', '184')
+      window.localStorage.setItem('dsh-adobe-right-w', '248')
     } catch (error) { /* private mode */ }
   }
 
@@ -1892,7 +1892,7 @@ function apply(ctx) {
   try {
     ctx.effect(function () {
       const style = document.createElement('style')
-      style.dataset.plugin = 'dsh-layout-studio'
+      style.dataset.plugin = 'dsh-adobe'
       style.textContent = CSS
       document.head.appendChild(style)
       return function () { style.remove() }
@@ -1931,12 +1931,12 @@ function apply(ctx) {
           // render after the plugin graph applies.
           ;[1200, 3000, 6000].forEach(function (ms) { setTimeout(open, ms) })
         } catch (error) {
-          if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-layout-studio] sidebar registration failed', error)
+          if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-adobe] sidebar registration failed', error)
         }
       })
     }
   } catch (error) {
-    if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-layout-studio] no right sidebar', error)
+    if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-adobe] no right sidebar', error)
   }
 
   try { startHeadless() } catch (error) { /* no DOM */ }
@@ -1950,9 +1950,9 @@ function apply(ctx) {
         return ctx.slots.register({ name: 'conversation.view', id: 'layout-studio', order: 45, label: '排版' }, Studio)
       })
     } catch (error) {
-      if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-layout-studio] cannot register fallback view', error)
+      if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-adobe] cannot register fallback view', error)
     }
   }, 3000)
 }
 
-module.exports = { name: 'dsh-layout-studio', inject: ['slots'], apply: apply, Studio: Studio }
+module.exports = { name: 'dsh-adobe', inject: ['slots'], apply: apply, Studio: Studio }

@@ -3,7 +3,7 @@ import json, time, urllib.request
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://127.0.0.1:3131'
-DOCS = r'D:\Projects\dsh-layout-studio\docs'
+DOCS = r'D:\Projects\dsh-adobe\docs'
 
 def post(path, payload):
     req = urllib.request.Request(BASE + path, data=json.dumps(payload).encode(), headers={'content-type': 'application/json'})

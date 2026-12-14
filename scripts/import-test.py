@@ -3,7 +3,7 @@ import json, sys, urllib.request, time, os
 sys.stdout.reconfigure(encoding='utf-8')
 BASE = 'http://127.0.0.1:3123'
 def state():
-    with urllib.request.urlopen(BASE + '/dsh-layout-studio/state', timeout=10) as r: return json.loads(r.read().decode())
+    with urllib.request.urlopen(BASE + '/dsh-adobe/state', timeout=10) as r: return json.loads(r.read().decode())
 errors = []
 with sync_playwright() as p:
     b = p.chromium.launch()

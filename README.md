@@ -1,6 +1,6 @@
-# dsh-layout-studio · DSH 排版工作台
+# dsh-adobe · DSH 里的 Adobe 式排版工作台
 
-离线、矢量优先的版面编辑器，装在 DeepSeek Harness 里：画板按毫米、文字按 pt、标尺/版心/出血/吸附齐全，图层可拖可改。**人和 agent 改的是同一份文档**——你拖一下，AI 读到的是坐标；AI 改一笔，你立刻在画布上看到。
+离线、矢量优先的版面编辑器，装在 DeepSeek Harness 里（原名 dsh-layout-studio，数据目录从 `~/.dsh/layout-studio` 迁到 `~/.dsh/adobe`）：画板按毫米、文字按 pt、标尺/版心/出血/吸附齐全，图层可拖可改。**人和 agent 改的是同一份文档**——你拖一下，AI 读到的是坐标；AI 改一笔，你立刻在画布上看到。
 
 > 状态：已装进 desktop profile 的右栏。侧边栏分栏可拖动（左：图层 / 中：画布 / 右：属性）、Ctrl/⌘ + 滚轮按指针缩放、700×1000mm 大画板 PDF/AI 秒级导出、12 款开源字体按分类挑。
 
@@ -17,6 +17,8 @@
 ![同一份文档导出的 PDF：CMYK 预览、出血框与裁切线、文字是嵌入子集的真文字](docs/poster-final-render.png)
 
 ![字体选择器：按中文黑体 / 宋体 / 楷体 / 标题 / 手写、英文无衬线 / 等宽 / 标题分组，每行用它自己的字形预览，行尾标许可](docs/preview-font-picker-hover.png)
+
+![改名为 dsh-adobe 后的右栏面板：版面和字体选择器都还在](docs/preview-dsh-adobe.png)
 
 ## 现在能做什么
 
@@ -47,9 +49,9 @@
 
     DSH 宿主插件（lib/index.js）
     ├─ 文档模型（src/model.cjs，CJS，宿主与客户端共用）
-    ├─ 唯一文档 + revision + undo 栈 + 自动落盘（~/.dsh/layout-studio/doc.json）
-    ├─ /dsh-layout-studio/state | events(SSE) | command | asset | save | upload | fonts | font
-    ├─ 字体解析：文档里的族名 → ~/.dsh/layout-studio/fonts 的文件，找不到再回退 Windows 字体
+    ├─ 唯一文档 + revision + undo 栈 + 自动落盘（~/.dsh/adobe/doc.json）
+    ├─ /dsh-adobe/state | events(SSE) | command | asset | save | upload | fonts | font
+    ├─ 字体解析：文档里的族名 → ~/.dsh/adobe/fonts 的文件，找不到再回退 Windows 字体
     └─ agent 工具：layout_doc / layout_edit / layout_export / layout_reveal / layout_fonts
 
     面板（lib/client.js，React + SVG）
@@ -68,7 +70,7 @@
 ## 本地跑
 
     node scripts/build.mjs        # 生成 lib/index.js、lib/model.cjs、lib/client.js（vendor 已随仓库提供）
-    node scripts/fetch-fonts.mjs  # 下载开源字体到 ~/.dsh/layout-studio/fonts（约 100 MB，只需跑一次）
+    node scripts/fetch-fonts.mjs  # 下载开源字体到 ~/.dsh/adobe/fonts（约 100 MB，只需跑一次）
     node scripts/preview.mjs      # 独立预览（真实宿主路由 + 真实客户端），默认 3123 端口
     node --test test/*.test.mjs
 
@@ -82,7 +84,7 @@
 
 ## 字体库
 
-字体二进制不进仓库，按需下载到 `~/.dsh/layout-studio/fonts`：
+字体二进制不进仓库，按需下载到 `~/.dsh/adobe/fonts`：
 
     node scripts/fetch-fonts.mjs            # 全部
     node scripts/fetch-fonts.mjs --only=inter
@@ -109,7 +111,7 @@
 
 在 DSH 的「插件 → 添加插件」里填：
 
-    github:dingchenhui0618-arch/dsh-layout-studio
+    github:dingchenhui0618-arch/dsh-adobe
 
 或本机绝对路径。启用后新建/打开会话，点「排版」标签；右栏模式（聊天与画布同屏）走 DSH 的 sidebarRightTabs，没这个服务时自动降级为主视图标签。安装/启用需要一次重启。
 
@@ -136,7 +138,7 @@
 
 ## 安全与数据
 
-- 所有文件在本机：~/.dsh/layout-studio/{doc.json,assets,exports}；不上传、不调用模型。
+- 所有文件在本机：~/.dsh/adobe/{doc.json,assets,exports}；不上传、不调用模型。
 - 插件路由挂在 DSH 自己的 webServer 上，沿用 DSH 的登录态；素材路径只允许 assets 目录内的文件。
 - agent 只能通过 layout_edit 的结构化命令改版面，不执行任意脚本。
 - 客户端 bundle 内联了 pdf-lib、fontkit、pdf.js 与 worker（MIT）；置入的 .ai/.pdf 只在本机浏览器里解析，不上传。

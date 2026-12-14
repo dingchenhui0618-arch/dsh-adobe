@@ -4,8 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 
-const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-layout-studio-'))
-process.env.DSH_LAYOUT_STUDIO_HOME = home
+const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-adobe-'))
+process.env.DSH_ADOBE_HOME = home
 
 const host = await import('../src/host.js')
 const tools = new Map()
@@ -19,7 +19,7 @@ host.apply(ctx, {})
 
 test('host registers its routes and four tools', () => {
   assert.equal(routes.length, 1)
-  assert.equal(routes[0].path, '/dsh-layout-studio')
+  assert.equal(routes[0].path, '/dsh-adobe')
   for (const name of ['layout_doc', 'layout_edit', 'layout_export', 'layout_reveal']) assert.ok(tools.has(name), name)
 })
 

@@ -10,8 +10,8 @@ import { promises as fsp, existsSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const devHome = process.env.DSH_LAYOUT_STUDIO_HOME || path.join(root, '.dev')
-process.env.DSH_LAYOUT_STUDIO_HOME = devHome
+const devHome = process.env.DSH_ADOBE_HOME || path.join(root, '.dev')
+process.env.DSH_ADOBE_HOME = devHome
 if (!existsSync(devHome)) mkdirSync(devHome, { recursive: true })
 const docFile = path.join(devHome, 'doc.json')
 if (!existsSync(docFile)) {
@@ -68,7 +68,7 @@ const server = http.createServer(async function (req, res) {
       }
       return
     }
-    if (url.pathname.indexOf('/dsh-layout-studio') === 0) {
+    if (url.pathname.indexOf('/dsh-adobe') === 0) {
       if (!handler) { res.statusCode = 503; res.end('host not ready'); return }
       return handler(req, res)
     }

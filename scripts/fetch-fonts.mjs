@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Downloads the open-source fonts listed in src/font-catalog.cjs into
-// ~/.dsh/layout-studio/fonts and records their sha256 in fonts/index.json.
+// ~/.dsh/adobe/fonts and records their sha256 in fonts/index.json.
 //
 // Re-runnable: files that already exist are kept unless --force is passed.
 // Variable fonts are instanced to static weights with fontTools when available,
@@ -23,7 +23,7 @@ const require = createRequire(import.meta.url)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { FONTS } = require(join(root, 'src', 'font-catalog.cjs'))
 
-const HOME = process.env.DSH_LAYOUT_STUDIO_HOME || join(os.homedir(), '.dsh', 'layout-studio')
+const HOME = process.env.DSH_ADOBE_HOME || join(os.homedir(), '.dsh', 'layout-studio')
 const DIR = join(HOME, 'fonts')
 mkdirSync(DIR, { recursive: true })
 

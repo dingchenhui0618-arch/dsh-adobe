@@ -8,7 +8,7 @@ def call(path, body=None, timeout=40):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode('utf-8'))
 def state():
-    with urllib.request.urlopen(BASE + '/dsh-layout-studio/state', timeout=10) as r:
+    with urllib.request.urlopen(BASE + '/dsh-adobe/state', timeout=10) as r:
         return json.loads(r.read().decode('utf-8'))
 errors = []
 with sync_playwright() as p:

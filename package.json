@@ -1,7 +1,7 @@
 {
-  "name": "dsh-layout-studio",
-  "version": "0.2.0",
-  "description": "Offline vector layout studio in the DSH sidebar: artboards in mm, real typography, layers, guides and snapping; every edit is also a tool call so the agent and the human share one document.",
+  "name": "dsh-adobe",
+  "version": "0.3.0",
+  "description": "Adobe-style offline layout studio in the DSH sidebar: artboards in mm, real typography with an open-source font library, layers, guides and snapping; every edit is also a tool call so the agent and the human share one document.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -45,6 +45,8 @@
     "deepseek-harness",
     "dsh-plugin",
     "layout",
+    "adobe",
+    "illustrator",
     "print",
     "poster",
     "editor",
@@ -55,11 +57,11 @@
   "author": "dingchenhui0618-arch",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dingchenhui0618-arch/dsh-layout-studio.git"
+    "url": "git+https://github.com/dingchenhui0618-arch/dsh-adobe.git"
   },
-  "homepage": "https://github.com/dingchenhui0618-arch/dsh-layout-studio#readme",
+  "homepage": "https://github.com/dingchenhui0618-arch/dsh-adobe#readme",
   "bugs": {
-    "url": "https://github.com/dingchenhui0618-arch/dsh-layout-studio/issues"
+    "url": "https://github.com/dingchenhui0618-arch/dsh-adobe/issues"
   },
   "publishConfig": {
     "access": "public"

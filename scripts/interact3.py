@@ -3,7 +3,7 @@ import json, sys, urllib.request
 sys.stdout.reconfigure(encoding='utf-8')
 BASE = 'http://127.0.0.1:3123'
 def state():
-    with urllib.request.urlopen(BASE + '/dsh-layout-studio/state', timeout=10) as r:
+    with urllib.request.urlopen(BASE + '/dsh-adobe/state', timeout=10) as r:
         return json.loads(r.read().decode('utf-8'))
 print('elements now', len(state()['doc']['elements']))
 with sync_playwright() as p:
