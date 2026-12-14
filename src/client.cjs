@@ -1632,6 +1632,8 @@ function startHeadless() {
       schedule()
     } else if (msg.type === 'render') {
       handleRender(msg)
+    } else if (msg.type === 'reveal') {
+      try { if (typeof globalThis.__layoutReveal === 'function') globalThis.__layoutReveal() } catch (error) { /* sidebar gone */ }
     }
   }
 
@@ -1655,26 +1657,39 @@ function apply(ctx) {
     })
   } catch (error) { /* host without effect */ }
 
-  // Optional right-sidebar tab: same component, narrow layout. Guarded because a
-  // kernel without the sidebar services must still get the full view above.
+  // The plugin lives in the right sidebar so the chat stays on the left. The
+  // sidebar services are injected here, not in module.inject, so a kernel
+  // without them still loads the rest of the plugin instead of failing boot.
   try {
-    const tabs = ctx.get ? ctx.get('sidebarRightTabs') : null
-    const right = ctx.get ? ctx.get('sidebarRight') : null
-    if (tabs && right && typeof tabs.register === 'function') {
-      ctx.effect(function () {
-        return tabs.register({ id: 'layout-studio', kind: 'layout-studio', title: function () { return '排版' }, keepMounted: true })
-      })
-      ctx.effect(function () {
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['sidebarRight', 'sidebarRightTabs'], function (scope) {
         try {
-          return ctx.slots.inject('sidebar.right.pane.tab', function () {
-            return ctx.slots.register({
-              name: 'sidebar.right.pane.tab',
-              key: 'layout-studio',
-              inject: function (sid) { return { sid: sid } },
-            }, Studio)
+          scope.effect(function () {
+            return scope.sidebarRightTabs.register({
+              id: 'layout-studio',
+              kind: 'layout-studio',
+              title: function () { return '排版' },
+              keepMounted: true,
+            })
           })
+          scope.effect(function () {
+            return scope.slots.inject('sidebar.right.pane.tab', function () {
+              return scope.slots.register({
+                name: 'sidebar.right.pane.tab',
+                key: 'layout-studio',
+                inject: function (sid) { return { sid: sid } },
+              }, Studio)
+            })
+          })
+          const open = function () {
+            try { scope.sidebarRight.openTab('layout-studio') } catch (error) { /* sidebar not ready */ }
+          }
+          globalThis.__layoutReveal = open
+          // Open once the sidebar has mounted; retry because the right pane may
+          // render after the plugin graph applies.
+          ;[1200, 3000, 6000].forEach(function (ms) { setTimeout(open, ms) })
         } catch (error) {
-          return function () {}
+          if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-layout-studio] sidebar registration failed', error)
         }
       })
     }
@@ -1684,17 +1699,18 @@ function apply(ctx) {
 
   try { startHeadless() } catch (error) { /* no DOM */ }
 
-  try {
-    ctx.slots.inject('conversation.view', function () {
-      try {
+  // Fallback only when the sidebar services are genuinely absent: a full view
+  // tab, so the plugin still has a UI on older kernels.
+  setTimeout(function () {
+    if (globalThis.__layoutReveal) return
+    try {
+      ctx.slots.inject('conversation.view', function () {
         return ctx.slots.register({ name: 'conversation.view', id: 'layout-studio', order: 45, label: '排版' }, Studio)
-      } catch (error) {
-        return undefined
-      }
-    })
-  } catch (error) {
-    if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-layout-studio] cannot register view', error)
-  }
+      })
+    } catch (error) {
+      if (typeof console !== 'undefined' && console.warn) console.warn('[dsh-layout-studio] cannot register fallback view', error)
+    }
+  }, 3000)
 }
 
 module.exports = { name: 'dsh-layout-studio', inject: ['slots'], apply: apply, Studio: Studio }

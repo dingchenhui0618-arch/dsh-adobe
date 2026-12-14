@@ -182,13 +182,21 @@
 .ls-toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); background: #1b1e25; border: 1px solid var(--ls-line-strong); border-radius: 8px; padding: 8px 12px; font-size: 11px; color: var(--ls-text); box-shadow: 0 16px 40px rgba(0,0,0,0.5); z-index: 20; max-width: 72%; }
 .ls-toast[data-tone="err"] { border-color: rgba(255, 98, 89, 0.5); color: #ffb4af; }
 
+/* Right-sidebar layout: canvas on top, inspector as a bottom sheet. */
 @media (max-width: 980px) {
-  .ls-body { grid-template-columns: 0 minmax(0, 1fr) 224px; }
+  .ls-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .ls-side.ls-left { display: none; }
+  .ls-side.ls-right {
+    display: flex;
+    border-left: 0;
+    border-top: 1px solid var(--ls-line);
+    max-height: 46%;
+  }
+  .ls-side.ls-right .ls-inspector { padding-bottom: 16px; }
+  .ls-stage { min-height: 0; }
 }
 @media (max-width: 720px) {
-  .ls-body { grid-template-columns: minmax(0, 1fr); }
-  .ls-side.ls-right { display: none; }
+  .ls-side.ls-right { max-height: 52%; }
 }
 
 /* Narrow right-sidebar layout: the canvas keeps the room, chrome shrinks. */
